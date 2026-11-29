@@ -103,8 +103,8 @@ need_net() {
 
 # ---------- tools ----------
 
-# Required by these dotfiles and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit).
-TOOLS="git curl cc zsh tmux nvim fzf lazygit gh rg fd tree-sitter"
+# Required by these dotfiles and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit, mermaid-cli).
+TOOLS="git curl cc zsh tmux nvim fzf lazygit gh rg fd tree-sitter mmdc"
 
 tool_why() {
   case $1 in
@@ -114,6 +114,7 @@ tool_why() {
     cc | tree-sitter) echo "needed by nvim-treesitter" ;;
     curl) echo "needed by blink.cmp and downloads" ;;
     rg | fd) echo "needed by LazyVim pickers" ;;
+    mmdc) echo "snacks.nvim renders mermaid diagrams with it" ;;
     *) echo "" ;;
   esac
 }
@@ -161,6 +162,8 @@ pkgname() { # <tool> -> package for $PM; empty = not (usefully) packaged, use do
     fd:apt | fd:dnf) echo fd-find ;;
     tree-sitter:brew | tree-sitter:pacman) echo tree-sitter-cli ;;
     tree-sitter:*) echo "" ;;
+    mmdc:brew) echo mermaid-cli ;;
+    mmdc:*) echo "" ;;
     cc:brew) echo "" ;;
     cc:apt) echo build-essential ;;
     cc:dnf | cc:pacman) echo gcc ;;
@@ -168,7 +171,8 @@ pkgname() { # <tool> -> package for $PM; empty = not (usefully) packaged, use do
   esac
 }
 
-fallback_ok() { # can we download a release binary into ~/.local for this tool on this machine?
+fallback_ok() { # can we install this tool into ~/.local without root (release binary, or npm for mmdc)?
+  case $1 in mmdc) command -v npm >/dev/null 2>&1; return ;; esac
   [ "$OS" = Linux ] && [ -n "${A_GH:-}" ] || return 1
   case $1 in nvim | gh | lazygit | tree-sitter | fzf) return 0 ;; *) return 1 ;; esac
 }
@@ -176,7 +180,8 @@ fallback_ok() { # can we download a release binary into ~/.local for this tool o
 fix_hint() {
   t=$1
   if [ "$t" = cc ] && [ "$OS" = Darwin ]; then echo "xcode-select --install (finish the installer dialog), then re-run: dot install"; return; fi
-  if fallback_ok "$t"; then echo "dot install (downloads the current release into ~/.local/bin)"; return; fi
+  if fallback_ok "$t"; then echo "dot install (installs the current release into ~/.local/bin)"; return; fi
+  if [ "$t" = mmdc ] && [ "$PM" != brew ]; then echo "install Node.js (npm), then re-run: dot install"; return; fi
   p=$(pkgname "$t")
   case $PM in
     brew) [ -n "$p" ] && { echo "brew install $p"; return; } ;;
@@ -208,11 +213,12 @@ latest_tag() { # <owner/repo>
 fallback_install() { # <tool>: install a prebuilt release into ~/.local (no root needed)
   t=$1
   fallback_ok "$t" || return 1
-  if [ "$DRY" = 1 ]; then info "would download the latest $t release into ~/.local"; return 0; fi
+  if [ "$DRY" = 1 ]; then info "would install the latest $t into ~/.local"; return 0; fi
   need_net || return 1
-  command -v tar >/dev/null 2>&1 || { bad "tar is missing" "install tar, then re-run: dot install"; return 1; }
+  [ "$t" = mmdc ] || command -v tar >/dev/null 2>&1 || { bad "tar is missing" "install tar, then re-run: dot install"; return 1; }
   bin="$HOME/.local/bin"; mkdir -p "$bin" || return 1
   case $t in
+    mmdc) npm install -g --prefix "$HOME/.local" @mermaid-js/mermaid-cli ;;
     lazygit)
       tag=$(latest_tag jesseduffield/lazygit) || return 1; v=${tag#v}
       dl "$GH_URL/jesseduffield/lazygit/releases/download/$tag/lazygit_${v}_Linux_${A_LG}.tar.gz" "$TMP/a.tgz" &&
@@ -305,7 +311,7 @@ step_packages() {
   for t in $left; do fallback_ok "$t" && dl_list="$dl_list $t"; done
   if [ -n "$dl_list" ]; then
     if [ "$DRY" != 1 ]; then info "still not satisfied via $PM:$dl_list"; fi
-    if confirm "Download latest GitHub release binaries into ~/.local/bin for:$dl_list?"; then
+    if confirm "Install the latest releases (GitHub binaries, npm for mmdc) into ~/.local for:$dl_list?"; then
       for t in $dl_list; do
         fallback_install "$t" && [ "$DRY" = 1 ] || { [ "$(tool_state "$t")" = ok ] && ok "$t installed from release" || warn "could not install $t from a release" "see errors above; re-run: dot install"; }
       done

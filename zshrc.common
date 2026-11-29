@@ -16,6 +16,9 @@ else
   compinit -C
 fi
 
+# fzf: ** then Tab opens a picker, Ctrl-T files, Ctrl-R history, Alt-C directories (needs fzf >= 0.48)
+command -v fzf >/dev/null 2>&1 && source <(fzf --zsh)
+
 # History
 HISTFILE=~/.zsh_history
 HISTSIZE=10000

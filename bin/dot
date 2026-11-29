@@ -25,6 +25,8 @@ DRY=0 YES=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
+NVM_RAW=https://raw.githubusercontent.com/nvm-sh/nvm
+NVM_DIR=${NVM_DIR:-$HOME/.nvm}
 BREW_INSTALLER=https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
 
 ORIG_PATH=$PATH
@@ -103,8 +105,8 @@ need_net() {
 
 # ---------- tools ----------
 
-# Required by these dotfiles and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit, mermaid-cli).
-TOOLS="git curl cc zsh tmux nvim fzf lazygit gh rg fd tree-sitter mmdc"
+# Required by these dotfiles and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit, nvm, mermaid-cli).
+TOOLS="git curl cc zsh tmux nvim fzf lazygit gh rg fd tree-sitter nvm mmdc"
 
 tool_why() {
   case $1 in
@@ -114,13 +116,40 @@ tool_why() {
     cc | tree-sitter) echo "needed by nvim-treesitter" ;;
     curl) echo "needed by blink.cmp and downloads" ;;
     rg | fd) echo "needed by LazyVim pickers" ;;
+    nvm) echo "Node.js, needed by mmdc, Copilot and npm-based language servers" ;;
     mmdc) echo "snacks.nvim renders mermaid diagrams with it" ;;
     *) echo "" ;;
   esac
 }
 
+nvm_load() {
+  [ -s "$NVM_DIR/nvm.sh" ] || return 1
+  set +u
+  . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
+  r=$?
+  set -u
+  return $r
+}
+
+nvm_activate() {
+  set +u
+  nvm use default >/dev/null 2>&1 || { nvm install --lts && nvm alias default 'lts/*' >/dev/null; }
+  r=$?
+  set -u
+  return $r
+}
+
+nvm_init() {
+  nvm_load || return 0
+  set +u
+  nvm use default >/dev/null 2>&1
+  set -u
+  return 0
+}
+
 have_cmd() {
   case $1 in
+    nvm) [ -s "$NVM_DIR/nvm.sh" ] && [ -n "$(ls "$NVM_DIR/versions/node" 2>/dev/null)" ] ;;
     cc) for c in cc gcc clang; do command -v "$c" >/dev/null 2>&1 && have_clt && return 0; done; return 1 ;;
     git) command -v git >/dev/null 2>&1 && have_clt ;;
     fd) command -v fd >/dev/null 2>&1 || command -v fdfind >/dev/null 2>&1 ;;
@@ -162,6 +191,7 @@ pkgname() { # <tool> -> package for $PM; empty = not (usefully) packaged, use do
     fd:apt | fd:dnf) echo fd-find ;;
     tree-sitter:brew | tree-sitter:pacman) echo tree-sitter-cli ;;
     tree-sitter:*) echo "" ;;
+    nvm:*) echo "" ;;
     mmdc:brew) echo mermaid-cli ;;
     mmdc:*) echo "" ;;
     cc:brew) echo "" ;;
@@ -171,8 +201,11 @@ pkgname() { # <tool> -> package for $PM; empty = not (usefully) packaged, use do
   esac
 }
 
-fallback_ok() { # can we install this tool into ~/.local without root (release binary, or npm for mmdc)?
-  case $1 in mmdc) command -v npm >/dev/null 2>&1; return ;; esac
+fallback_ok() { # can we install this tool into ~/.local or ~/.nvm without root (release binary, nvm script, or npm for mmdc)?
+  case $1 in
+    nvm) command -v bash >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; return ;;
+    mmdc) command -v npm >/dev/null 2>&1 || fallback_ok nvm; return ;;
+  esac
   [ "$OS" = Linux ] && [ -n "${A_GH:-}" ] || return 1
   case $1 in nvim | gh | lazygit | tree-sitter | fzf) return 0 ;; *) return 1 ;; esac
 }
@@ -180,8 +213,9 @@ fallback_ok() { # can we install this tool into ~/.local without root (release b
 fix_hint() {
   t=$1
   if [ "$t" = cc ] && [ "$OS" = Darwin ]; then echo "xcode-select --install (finish the installer dialog), then re-run: dot install"; return; fi
+  if [ "$t" = nvm ] && ! fallback_ok nvm; then echo "install bash and curl, then re-run: dot install"; return; fi
+  if [ "$t" = nvm ]; then echo "dot install (installs nvm into $NVM_DIR and the Node LTS)"; return; fi
   if fallback_ok "$t"; then echo "dot install (installs the current release into ~/.local/bin)"; return; fi
-  if [ "$t" = mmdc ] && [ "$PM" != brew ]; then echo "install Node.js (npm), then re-run: dot install"; return; fi
   p=$(pkgname "$t")
   case $PM in
     brew) [ -n "$p" ] && { echo "brew install $p"; return; } ;;
@@ -213,12 +247,19 @@ latest_tag() { # <owner/repo>
 fallback_install() { # <tool>: install a prebuilt release into ~/.local (no root needed)
   t=$1
   fallback_ok "$t" || return 1
-  if [ "$DRY" = 1 ]; then info "would install the latest $t into ~/.local"; return 0; fi
+  if [ "$DRY" = 1 ]; then info "would install the latest $t"; return 0; fi
   need_net || return 1
-  [ "$t" = mmdc ] || command -v tar >/dev/null 2>&1 || { bad "tar is missing" "install tar, then re-run: dot install"; return 1; }
+  case $t in mmdc | nvm) ;; *) command -v tar >/dev/null 2>&1 ;; esac || { bad "tar is missing" "install tar, then re-run: dot install"; return 1; }
   bin="$HOME/.local/bin"; mkdir -p "$bin" || return 1
   case $t in
-    mmdc) npm install -g --prefix "$HOME/.local" @mermaid-js/mermaid-cli ;;
+    nvm)
+      tag=$(latest_tag nvm-sh/nvm) || return 1
+      dl "$NVM_RAW/$tag/install.sh" "$TMP/nvm-install.sh" &&
+        PROFILE=/dev/null NVM_DIR="$NVM_DIR" bash "$TMP/nvm-install.sh" &&
+        nvm_load && nvm_activate ;;
+    mmdc)
+      command -v npm >/dev/null 2>&1 || return 1
+      npm install -g --prefix "$HOME/.local" @mermaid-js/mermaid-cli ;;
     lazygit)
       tag=$(latest_tag jesseduffield/lazygit) || return 1; v=${tag#v}
       dl "$GH_URL/jesseduffield/lazygit/releases/download/$tag/lazygit_${v}_Linux_${A_LG}.tar.gz" "$TMP/a.tgz" &&
@@ -311,7 +352,7 @@ step_packages() {
   for t in $left; do fallback_ok "$t" && dl_list="$dl_list $t"; done
   if [ -n "$dl_list" ]; then
     if [ "$DRY" != 1 ]; then info "still not satisfied via $PM:$dl_list"; fi
-    if confirm "Install the latest releases (GitHub binaries, npm for mmdc) into ~/.local for:$dl_list?"; then
+    if confirm "Install the latest releases (GitHub binaries, nvm, npm for mmdc) into ~/.local and ~/.nvm for:$dl_list?"; then
       for t in $dl_list; do
         fallback_install "$t" && [ "$DRY" = 1 ] || { [ "$(tool_state "$t")" = ok ] && ok "$t installed from release" || warn "could not install $t from a release" "see errors above; re-run: dot install"; }
       done
@@ -582,6 +623,7 @@ for a in "$@"; do
   esac
 done
 
+nvm_init
 detect_env
 case $CMD in
   install) cmd_install ;;

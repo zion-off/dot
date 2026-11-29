@@ -4,6 +4,10 @@
 # User-local binaries (dot, tmux-stats, and tools dot downloads without root)
 export PATH="$HOME/.local/bin:$PATH"
 
+# Node (nvm, installed by dot)
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+
 # Completion (cached - full rebuild at most once a day)
 autoload -Uz compinit
 if [[ -n ~/.zcompdump(#qN.mh+24) ]]; then

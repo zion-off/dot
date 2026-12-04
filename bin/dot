@@ -1,13 +1,16 @@
 #!/bin/sh
 # dot - set up a new machine with your dotfiles, tools and editor in one command.
 #
-#   dot install [-y] [-n]   bootstrap everything: package manager, tools, links, shell, git, LazyVim
+#   dot install [-y] [-n] [--gh] [--shell]
+#                           bootstrap everything: package manager, tools, links, shell, git, LazyVim
 #   dot doctor              check everything; change nothing
 #   dot link [-n]           (re)create symlinks only
 #   dot uninstall           remove our symlinks and restore *.pre-dotfiles backups
 #
-#   -y  assume yes to prompts     -n  dry run (show what would happen)
-#   --gh     with -y, also run the interactive GitHub login (otherwise -y skips it)
+#   -y       assume yes to prompts (skips the GitHub login and login-shell change, which
+#            need your input/password; use --gh / --shell to include them)
+#   -n       dry run (show what would happen)
+#   --gh     with -y, also run the interactive GitHub login
 #   --shell  with -y, also change the login shell to zsh (asks for your password)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
@@ -646,7 +649,7 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
-usage() { sed -n '2,14p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "$self" | sed 's/^# \{0,1\}//'; }
 
 CMD=${1:-help}
 [ $# -gt 0 ] && shift

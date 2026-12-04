@@ -1,11 +1,11 @@
 #!/bin/sh
-# dot - set up a new machine with your dotfiles, tools and editor in one command.
+# dot - set up a new machine with your configs, tools and editor in one command.
 #
 #   dot install [-y] [-n] [--skip gh,shell]
 #                           bootstrap everything: package manager, tools, links, shell, git, LazyVim
 #   dot doctor              check everything; change nothing
 #   dot link [-n]           (re)create symlinks only
-#   dot uninstall           remove our symlinks and restore *.pre-dotfiles backups
+#   dot uninstall           remove our symlinks and restore *.pre-dot backups
 #
 #   -y       assume yes to prompts; skips the steps that need your input or password
 #            (GitHub login, login-shell change), printing the command to run later
@@ -112,7 +112,7 @@ need_net() {
 
 # ---------- tools ----------
 
-# Required by these dotfiles and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit, nvm, mermaid-cli).
+# Required by this repo and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit, nvm, mermaid-cli).
 TOOLS="git curl cc zsh tmux nvim fzf lazygit gh rg fd tree-sitter nvm mmdc"
 
 tool_why() {
@@ -444,8 +444,8 @@ do_link() {
   if [ "$DRY" = 1 ]; then info "would link $dst -> $src"; return; fi
   mkdir -p "$(dirname "$dst")" || { bad "cannot create $(dirname "$dst")" "check permissions, then re-run"; return; }
   if [ -e "$dst" ] || [ -L "$dst" ]; then
-    mv "$dst" "$dst.pre-dotfiles" || { bad "cannot back up $dst" "move it aside manually, then re-run"; return; }
-    info "backup $dst -> $dst.pre-dotfiles"
+    mv "$dst" "$dst.pre-dot" || { bad "cannot back up $dst" "move it aside manually, then re-run"; return; }
+    info "backup $dst -> $dst.pre-dot"
   fi
   if ln -s "$src" "$dst"; then ok "linked $dst"; else bad "cannot link $dst" "check permissions, then re-run"; fi
 }
@@ -458,7 +458,7 @@ check_link() {
 undo_link() {
   if is_ours "$1" "$2"; then
     rm "$2" && info "removed $2"
-    [ -e "$2.pre-dotfiles" ] && mv "$2.pre-dotfiles" "$2" && info "restored $2"
+    [ -e "$2.pre-dot" ] && mv "$2.pre-dot" "$2" && info "restored $2"
   fi
 }
 

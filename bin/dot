@@ -7,6 +7,7 @@
 #   dot uninstall           remove our symlinks and restore *.pre-dotfiles backups
 #
 #   -y  assume yes to prompts     -n  dry run (show what would happen)
+#   --gh  with -y, also run the interactive GitHub login (otherwise -y skips it)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
 # interactive terminal you are offered a retry once you have applied it.
@@ -21,7 +22,7 @@ while [ -L "$self" ]; do
 done
 DOT=$(cd "$(dirname "$self")/.." && pwd)
 
-DRY=0 YES=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
+DRY=0 YES=0 GH=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
@@ -482,6 +483,7 @@ step_gh_auth() {
   have_cmd gh || return 0
   gh auth status >/dev/null 2>&1 && return 0
   title "GitHub login"
+  [ "$YES" = 1 ] && [ "$GH" != 1 ] && { info "skipped under -y (add --gh to include it); later run: gh auth login"; return; }
   if [ "$DRY" = 1 ]; then info "would offer: gh auth login"; return; fi
   interactive || { info "not logged in; later run: gh auth login"; return; }
   confirm "Log in to GitHub now (gh auth login)?" && { gh auth login || warn "gh login did not complete" "run: gh auth login"; }
@@ -493,6 +495,34 @@ step_zshrc() {
   if [ "$DRY" = 1 ]; then info "would append: source $DOT/zshrc.common"; return; fi
   echo "source $DOT/zshrc.common" >>"$HOME/.zshrc" && ok "appended source line to ~/.zshrc" ||
     bad "cannot write ~/.zshrc" "add manually: source $DOT/zshrc.common"
+}
+
+login_shell() {
+  u=$(id -un)
+  if [ "$OS" = Darwin ]; then dscl . -read "/Users/$u" UserShell 2>/dev/null | awk '{print $2}'
+  else getent passwd "$u" 2>/dev/null | cut -d: -f7; fi
+}
+
+is_zsh_login() { case $(login_shell) in */zsh) return 0 ;; *) return 1 ;; esac; }
+
+step_default_shell() {
+  title "Default shell"
+  zsh_path=$(command -v zsh 2>/dev/null)
+  if [ -z "$zsh_path" ]; then
+    [ "$DRY" = 1 ] && { info "would set zsh as the login shell once installed"; return; }
+    bad "zsh not installed, cannot set it as login shell"; return
+  fi
+  if is_zsh_login; then ok "login shell is zsh"; return; fi
+  if [ "$DRY" = 1 ]; then info "would run: chsh -s $zsh_path"; return; fi
+  if ! grep -qs "^$zsh_path\$" /etc/shells; then
+    if [ -w /etc/shells ]; then echo "$zsh_path" >>/etc/shells
+    elif [ -n "$SUDO" ]; then echo "$zsh_path" | $SUDO tee -a /etc/shells >/dev/null
+    else warn "$zsh_path is not in /etc/shells" "echo $zsh_path | sudo tee -a /etc/shells && chsh -s $zsh_path"; return; fi
+  fi
+  interactive || { info "not interactive; later run: chsh -s $zsh_path"; return; }
+  confirm "Make zsh your login shell (chsh -s $zsh_path)?" || return 0
+  chsh -s "$zsh_path" && ok "login shell set to zsh (takes effect on next login)" ||
+    warn "chsh failed" "run: chsh -s $zsh_path"
 }
 
 lazy_dir="$HOME/.local/share/nvim/lazy/LazyVim"
@@ -551,6 +581,8 @@ doctor() {
   title "Doctor: config"
   if grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then ok "~/.zshrc sources zshrc.common"
   else bad "~/.zshrc does not source zshrc.common" "dot install (or add: source $DOT/zshrc.common)"; fi
+  if is_zsh_login; then ok "login shell is zsh"
+  else warn "login shell is not zsh ($(login_shell))" "chsh -s $(command -v zsh || echo /bin/zsh)"; fi
   if grep -qs 'gitconfig.local' "$DOT/gitconfig"; then ok "gitconfig includes ~/.gitconfig.local"
   else warn "gitconfig has no [include] for ~/.gitconfig.local"; fi
   if have_cmd gh; then
@@ -591,6 +623,7 @@ cmd_install() {
     step_links
     step_git_local
     step_zshrc
+    step_default_shell
     step_nvim
     step_gh_auth
     [ "$DRY" = 1 ] && return 0
@@ -611,7 +644,7 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
-usage() { sed -n '2,12p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,13p' "$self" | sed 's/^# \{0,1\}//'; }
 
 CMD=${1:-help}
 [ $# -gt 0 ] && shift
@@ -619,6 +652,7 @@ for a in "$@"; do
   case $a in
     -y) YES=1 ;;
     -n) DRY=1 ;;
+    --gh) GH=1 ;;
     *) echo "unknown option: $a" >&2; usage >&2; exit 2 ;;
   esac
 done

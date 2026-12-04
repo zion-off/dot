@@ -443,7 +443,10 @@ do_link() {
   is_ours "$1" "$dst" && { ok "$dst"; return; }
   if [ "$DRY" = 1 ]; then info "would link $dst -> $src"; return; fi
   mkdir -p "$(dirname "$dst")" || { bad "cannot create $(dirname "$dst")" "check permissions, then re-run"; return; }
-  if [ -e "$dst" ] || [ -L "$dst" ]; then
+  if [ -L "$dst" ] && [ ! -e "$dst" ]; then
+    rm "$dst" || { bad "cannot remove dangling link $dst" "remove it manually, then re-run"; return; }
+    info "replaced dangling link $dst"
+  elif [ -e "$dst" ] || [ -L "$dst" ]; then
     mv "$dst" "$dst.pre-dot" || { bad "cannot back up $dst" "move it aside manually, then re-run"; return; }
     info "backup $dst -> $dst.pre-dot"
   fi

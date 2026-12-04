@@ -7,7 +7,8 @@
 #   dot uninstall           remove our symlinks and restore *.pre-dotfiles backups
 #
 #   -y  assume yes to prompts     -n  dry run (show what would happen)
-#   --gh  with -y, also run the interactive GitHub login (otherwise -y skips it)
+#   --gh     with -y, also run the interactive GitHub login (otherwise -y skips it)
+#   --shell  with -y, also change the login shell to zsh (asks for your password)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
 # interactive terminal you are offered a retry once you have applied it.
@@ -22,7 +23,7 @@ while [ -L "$self" ]; do
 done
 DOT=$(cd "$(dirname "$self")/.." && pwd)
 
-DRY=0 YES=0 GH=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
+DRY=0 YES=0 GH=0 SHELLSTEP=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
@@ -514,6 +515,7 @@ step_default_shell() {
   fi
   if is_zsh_login; then ok "login shell is zsh"; return; fi
   if [ "$DRY" = 1 ]; then info "would run: chsh -s $zsh_path"; return; fi
+  [ "$YES" = 1 ] && [ "$SHELLSTEP" != 1 ] && { info "skipped under -y (add --shell to include it); later run: chsh -s $zsh_path"; return; }
   if ! grep -qs "^$zsh_path\$" /etc/shells; then
     if [ -w /etc/shells ]; then echo "$zsh_path" >>/etc/shells
     elif [ -n "$SUDO" ]; then echo "$zsh_path" | $SUDO tee -a /etc/shells >/dev/null
@@ -644,7 +646,7 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
-usage() { sed -n '2,13p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$self" | sed 's/^# \{0,1\}//'; }
 
 CMD=${1:-help}
 [ $# -gt 0 ] && shift
@@ -653,6 +655,7 @@ for a in "$@"; do
     -y) YES=1 ;;
     -n) DRY=1 ;;
     --gh) GH=1 ;;
+    --shell) SHELLSTEP=1 ;;
     *) echo "unknown option: $a" >&2; usage >&2; exit 2 ;;
   esac
 done

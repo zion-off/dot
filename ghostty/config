@@ -1,4 +1,4 @@
-# Ghostty config, linked to ~/.config/ghostty/config by install.sh.
+# Ghostty config, linked to ~/.config/ghostty/config by `dot link` (macOS and Linux).
 # On macOS Ghostty also reads ~/Library/Application Support/com.mitchellh.ghostty/config
 # (loaded second, wins on conflicts). Once that file is removed, this is the single source.
 

@@ -390,6 +390,25 @@ have_cask() { # <name> <app>
   [ "$PM" = brew ] && brew list --cask "$1" >/dev/null 2>&1
 }
 
+have_ghostty() {
+  command -v ghostty >/dev/null 2>&1 && return 0
+  [ "$OS" = Darwin ] && have_cask ghostty Ghostty
+}
+
+# Ghostty is a GUI app: only offer it on Linux machines with a desktop session.
+has_desktop() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}${XDG_CURRENT_DESKTOP:-}" ]; }
+
+GHOSTTY_DOCS=https://ghostty.org/docs/install/binary
+
+# Official distro packages only (pacman, and apt where the repo ships it, e.g. Ubuntu 26.04+).
+install_ghostty_linux() {
+  case $PM in
+    pacman) pm_install ghostty ;;
+    apt) if apt-cache show ghostty >/dev/null 2>&1; then pm_install ghostty; else return 1; fi ;;
+    *) return 1 ;;
+  esac
+}
+
 have_font() {
   ls "$HOME/Library/Fonts" /Library/Fonts 2>/dev/null | grep -qi 'geistmono' && return 0
   command -v fc-list >/dev/null 2>&1 && fc-list 2>/dev/null | grep -qi 'geist *mono'
@@ -400,6 +419,11 @@ step_extras() {
   if [ "$OS" = Darwin ] && [ "$PM" = brew ]; then
     have_cask ghostty Ghostty || { confirm "Install Ghostty (cask)?" && { run brew install --cask ghostty || warn "failed to install ghostty" "brew install --cask ghostty"; }; }
     have_font || { confirm "Install Geist Mono font (cask)?" && { run brew install --cask font-geist-mono || warn "failed to install font" "brew install --cask font-geist-mono"; }; }
+  fi
+  if [ "$OS" = Linux ] && has_desktop && ! have_ghostty; then
+    if confirm "Install Ghostty?"; then
+      install_ghostty_linux || warn "Ghostty is not in your distro's official repos" "see $GHOSTTY_DOCS"
+    fi
   fi
   missing=""
   for pl in $PLUGINS; do plugin_found "$pl" || missing="$missing $pl"; done
@@ -429,10 +453,8 @@ each_link() { # each_link <callback>; callback gets <repo-relative src> <abs dst
   "$1" gitconfig "$HOME/.gitconfig"
   "$1" bin/tmux-stats "$HOME/.local/bin/tmux-stats"
   "$1" bin/dot "$HOME/.local/bin/dot"
-  case $OS in
-    Darwin) "$1" ghostty/config "$HOME/.config/ghostty/config" ;;
-    Linux) "$1" lazygit/config.vm.yml "$HOME/.config/lazygit/config.yml" ;;
-  esac
+  "$1" ghostty/config "$HOME/.config/ghostty/config"
+  if [ "$OS" = Linux ]; then "$1" lazygit/config.vm.yml "$HOME/.config/lazygit/config.yml"; fi
 }
 
 is_ours() { [ -L "$2" ] && [ "$(readlink "$2")" = "$DOT/$1" ]; }
@@ -586,6 +608,9 @@ doctor() {
   for pl in $PLUGINS; do
     if plugin_found "$pl"; then ok "$pl"; else warn "$pl not found" "dot install"; fi
   done
+  if [ "$OS" = Linux ] && has_desktop; then
+    have_ghostty && ok "Ghostty" || warn "Ghostty not installed" "see $GHOSTTY_DOCS"
+  fi
   if [ "$OS" = Darwin ]; then
     have_cask ghostty Ghostty && ok "Ghostty" || warn "Ghostty not installed" "brew install --cask ghostty"
     have_font && ok "Geist Mono font" || warn "Geist Mono font not found" "brew install --cask font-geist-mono"

@@ -4,7 +4,7 @@
 
 keybind = shift+enter=text:\x1b\r
 theme = Cursor Dark
-font-family = Geist Mono Regular Regular
+font-family = GeistMono Nerd Font
 unfocused-split-opacity = 0.8
 window-save-state = never
 fullscreen = true

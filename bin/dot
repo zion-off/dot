@@ -414,27 +414,14 @@ font_present() { # <regex>
   command -v fc-list >/dev/null 2>&1 && fc-list 2>/dev/null | grep -qiE "$1"
 }
 
-have_font() { font_present 'geist ?-?mono'; }
-have_nerd_font() { font_present 'nerd ?-?font'; }
+have_font() { font_present 'geist ?-?mono ?-?nerd'; }
 
-# Geist Mono plus the Nerd Fonts symbols (powerlevel10k icons); the terminal falls back to the symbols font.
-install_fonts_linux() {
-  fd="$HOME/.local/share/fonts"
+install_font_linux() {
+  fd="$HOME/.local/share/fonts/GeistMonoNerdFont"
   need_net || return 1
-  mkdir -p "$fd" || return 1
-  if ! have_font; then
-    command -v unzip >/dev/null 2>&1 || { warn "unzip needed to install Geist Mono" "install unzip, then re-run: dot install"; return 1; }
-    tag=$(latest_tag vercel/geist-font) || { warn "cannot find the latest Geist release" "re-run: dot install"; return 1; }
-    { dl "$GH_URL/vercel/geist-font/releases/download/$tag/geist-font-$tag.zip" "$TMP/geist.zip" &&
-      mkdir -p "$fd/GeistMono" && unzip -qjo "$TMP/geist.zip" 'geist-font/GeistMono/ttf/*.ttf' -d "$fd/GeistMono"; } ||
-      warn "failed to install Geist Mono" "download from $GH_URL/vercel/geist-font/releases"
-  fi
-  if ! have_nerd_font; then
-    { dl "$GH_URL/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.tar.xz" "$TMP/nerd.tar.xz" &&
-      mkdir -p "$fd/NerdFontsSymbols" &&
-      tar -xJf "$TMP/nerd.tar.xz" -C "$fd/NerdFontsSymbols" SymbolsNerdFont-Regular.ttf SymbolsNerdFontMono-Regular.ttf; } ||
-      warn "failed to install Nerd Fonts symbols (needs tar with xz support)" "download from $GH_URL/ryanoasis/nerd-fonts/releases"
-  fi
+  { dl "$GH_URL/ryanoasis/nerd-fonts/releases/latest/download/GeistMono.tar.xz" "$TMP/font.tar.xz" &&
+    mkdir -p "$fd" && tar -xJf "$TMP/font.tar.xz" -C "$fd"; } ||
+    { warn "failed to install GeistMono Nerd Font (needs tar with xz support)" "download from $GH_URL/ryanoasis/nerd-fonts/releases"; return 1; }
   command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$fd" >/dev/null 2>&1
   return 0
 }
@@ -443,12 +430,11 @@ step_extras() {
   title "Shell plugins and apps"
   if [ "$OS" = Darwin ] && [ "$PM" = brew ]; then
     have_cask ghostty Ghostty || { confirm "Install Ghostty (cask)?" && { run brew install --cask ghostty || warn "failed to install ghostty" "brew install --cask ghostty"; }; }
-    have_font || { confirm "Install Geist Mono font (cask)?" && { run brew install --cask font-geist-mono || warn "failed to install font" "brew install --cask font-geist-mono"; }; }
-    have_nerd_font || { confirm "Install Nerd Fonts symbols (cask)?" && { run brew install --cask font-symbols-only-nerd-font || warn "failed to install font" "brew install --cask font-symbols-only-nerd-font"; }; }
+    have_font || { confirm "Install GeistMono Nerd Font (cask)?" && { run brew install --cask font-geist-mono-nerd-font || warn "failed to install font" "brew install --cask font-geist-mono-nerd-font"; }; }
   fi
-  if [ "$OS" = Linux ] && has_desktop && { ! have_font || ! have_nerd_font; }; then
-    if confirm "Install Geist Mono and Nerd Fonts symbols to ~/.local/share/fonts?"; then
-      if [ "$DRY" = 1 ]; then info "would download fonts to ~/.local/share/fonts"; else install_fonts_linux; fi
+  if [ "$OS" = Linux ] && has_desktop && ! have_font; then
+    if confirm "Install GeistMono Nerd Font to ~/.local/share/fonts?"; then
+      if [ "$DRY" = 1 ]; then info "would download GeistMono Nerd Font to ~/.local/share/fonts"; else install_font_linux; fi
     fi
   fi
   if [ "$OS" = Linux ] && has_desktop && ! have_ghostty; then
@@ -641,13 +627,11 @@ doctor() {
   done
   if [ "$OS" = Linux ] && has_desktop; then
     have_ghostty && ok "Ghostty" || warn "Ghostty not installed" "see $GHOSTTY_DOCS"
-    have_font && ok "Geist Mono font" || warn "Geist Mono font not found" "dot install"
-    have_nerd_font && ok "Nerd Fonts symbols" || warn "Nerd Fonts symbols not found" "dot install"
+    have_font && ok "GeistMono Nerd Font" || warn "GeistMono Nerd Font not found" "dot install"
   fi
   if [ "$OS" = Darwin ]; then
     have_cask ghostty Ghostty && ok "Ghostty" || warn "Ghostty not installed" "brew install --cask ghostty"
-    have_font && ok "Geist Mono font" || warn "Geist Mono font not found" "brew install --cask font-geist-mono"
-    have_nerd_font && ok "Nerd Fonts symbols" || warn "Nerd Fonts symbols not found" "brew install --cask font-symbols-only-nerd-font"
+    have_font && ok "GeistMono Nerd Font" || warn "GeistMono Nerd Font not found" "brew install --cask font-geist-mono-nerd-font"
   fi
 
   title "Doctor: links"

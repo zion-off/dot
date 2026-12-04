@@ -10,7 +10,7 @@
 #   -y       assume yes to prompts; skips the steps that need your input or password
 #            (GitHub login, login-shell change), printing the command to run later
 #   -n       dry run (show what would happen)
-#   -s, --skip gh,shell   skip those prompts even without -y (also: -s gh shell)
+#   -s, --skip gh,shell   skip those prompts even without -y (repeatable: -s gh -s shell)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
 # interactive terminal you are offered a retry once you have applied it.
@@ -660,11 +660,10 @@ while [ $# -gt 0 ]; do
     -y) YES=1 ;;
     -n) DRY=1 ;;
     -s | --skip | --skip=*)
-      case $1 in --skip=*) v=${1#--skip=} ;; *) v="" ;; esac
-      while [ $# -ge 2 ]; do
-        case $2 in gh | shell | gh,* | shell,*) v="$v,$2"; shift ;; *) break ;; esac
-      done
-      [ -n "$v" ] || { echo "-s/--skip needs a value (gh, shell)" >&2; exit 2; }
+      case $1 in
+        --skip=*) v=${1#--skip=} ;;
+        *) [ $# -ge 2 ] || { echo "$1 needs a value (gh, shell)" >&2; exit 2; }; v=$2; shift ;;
+      esac
       for x in $(echo "$v" | tr ',' ' '); do
         case $x in gh | shell) SKIP="$SKIP$x," ;; *) echo "unknown step for --skip: $x (use gh, shell)" >&2; exit 2 ;; esac
       done ;;

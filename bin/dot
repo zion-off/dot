@@ -1,17 +1,16 @@
 #!/bin/sh
 # dot - set up a new machine with your dotfiles, tools and editor in one command.
 #
-#   dot install [-y] [-n] [--gh] [--shell]
+#   dot install [-y] [-n] [--skip gh,shell]
 #                           bootstrap everything: package manager, tools, links, shell, git, LazyVim
 #   dot doctor              check everything; change nothing
 #   dot link [-n]           (re)create symlinks only
 #   dot uninstall           remove our symlinks and restore *.pre-dotfiles backups
 #
-#   -y       assume yes to prompts (skips the GitHub login and login-shell change, which
-#            need your input/password; use --gh / --shell to include them)
+#   -y       assume yes to prompts (includes the GitHub login and the login-shell change,
+#            which ask for your input/password; skip them with --skip)
 #   -n       dry run (show what would happen)
-#   --gh     run the interactive GitHub login without asking
-#   --shell  change the login shell to zsh without asking (needs your password)
+#   --skip a,b  skip steps: gh (GitHub login), shell (change login shell to zsh)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
 # interactive terminal you are offered a retry once you have applied it.
@@ -26,7 +25,7 @@ while [ -L "$self" ]; do
 done
 DOT=$(cd "$(dirname "$self")/.." && pwd)
 
-DRY=0 YES=0 GH=0 SHELLSTEP=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
+DRY=0 YES=0 SKIP="," PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
@@ -52,6 +51,8 @@ run() {
   if [ "$DRY" = 1 ]; then info "would run: $*"; return 0; fi
   "$@"
 }
+
+skipped() { case $SKIP in *,$1,*) return 0 ;; *) return 1 ;; esac; }
 
 interactive() { [ -t 0 ] && [ -r /dev/tty ]; }
 
@@ -487,10 +488,10 @@ step_gh_auth() {
   have_cmd gh || return 0
   gh auth status >/dev/null 2>&1 && return 0
   title "GitHub login"
-  [ "$YES" = 1 ] && [ "$GH" != 1 ] && { info "skipped under -y (add --gh to include it); later run: gh auth login"; return; }
+  skipped gh && { info "skipped (--skip gh); later run: gh auth login"; return; }
   if [ "$DRY" = 1 ]; then info "would offer: gh auth login"; return; fi
   interactive || { info "not logged in; later run: gh auth login"; return; }
-  [ "$GH" = 1 ] || confirm "Log in to GitHub now (gh auth login)?" && { gh auth login || warn "gh login did not complete" "run: gh auth login"; }
+  confirm "Log in to GitHub now (gh auth login)?" && { gh auth login || warn "gh login did not complete" "run: gh auth login"; }
 }
 
 step_zshrc() {
@@ -518,14 +519,14 @@ step_default_shell() {
   fi
   if is_zsh_login; then ok "login shell is zsh"; return; fi
   if [ "$DRY" = 1 ]; then info "would run: chsh -s $zsh_path"; return; fi
-  [ "$YES" = 1 ] && [ "$SHELLSTEP" != 1 ] && { info "skipped under -y (add --shell to include it); later run: chsh -s $zsh_path"; return; }
+  skipped shell && { info "skipped (--skip shell); later run: chsh -s $zsh_path"; return; }
   if ! grep -qs "^$zsh_path\$" /etc/shells; then
     if [ -w /etc/shells ]; then echo "$zsh_path" >>/etc/shells
     elif [ -n "$SUDO" ]; then echo "$zsh_path" | $SUDO tee -a /etc/shells >/dev/null
     else warn "$zsh_path is not in /etc/shells" "echo $zsh_path | sudo tee -a /etc/shells && chsh -s $zsh_path"; return; fi
   fi
   interactive || { info "not interactive; later run: chsh -s $zsh_path"; return; }
-  [ "$SHELLSTEP" = 1 ] || confirm "Make zsh your login shell (chsh -s $zsh_path)?" || return 0
+  confirm "Make zsh your login shell (chsh -s $zsh_path)?" || return 0
   chsh -s "$zsh_path" && ok "login shell set to zsh (takes effect on next login)" ||
     warn "chsh failed" "run: chsh -s $zsh_path"
 }
@@ -649,18 +650,22 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
-usage() { sed -n '2,17p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,16p' "$self" | sed 's/^# \{0,1\}//'; }
 
 CMD=${1:-help}
 [ $# -gt 0 ] && shift
-for a in "$@"; do
-  case $a in
+while [ $# -gt 0 ]; do
+  case $1 in
     -y) YES=1 ;;
     -n) DRY=1 ;;
-    --gh) GH=1 ;;
-    --shell) SHELLSTEP=1 ;;
-    *) echo "unknown option: $a" >&2; usage >&2; exit 2 ;;
+    --skip | --skip=*)
+      case $1 in --skip=*) v=${1#--skip=} ;; *) [ $# -ge 2 ] || { echo "--skip needs a value (gh, shell)" >&2; exit 2; }; v=$2; shift ;; esac
+      for x in $(echo "$v" | tr ',' ' '); do
+        case $x in gh | shell) SKIP="$SKIP$x," ;; *) echo "unknown step for --skip: $x (use gh, shell)" >&2; exit 2 ;; esac
+      done ;;
+    *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
+  shift
 done
 
 nvm_init

@@ -415,7 +415,7 @@ font_present() { # <regex>
 }
 
 have_font() { font_present 'geist ?-?mono'; }
-have_nerd_font() { font_present 'symbols ?-?nerd'; }
+have_nerd_font() { font_present 'nerd ?-?font'; }
 
 # Geist Mono plus the Nerd Fonts symbols (powerlevel10k icons); the terminal falls back to the symbols font.
 install_fonts_linux() {

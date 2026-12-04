@@ -509,6 +509,12 @@ login_shell() {
   else getent passwd "$u" 2>/dev/null | cut -d: -f7; fi
 }
 
+# With passwordless sudo, chsh needs no password; otherwise it asks for yours.
+chsh_cmd() {
+  if [ "$(id -u)" != 0 ] && have_cmd sudo && sudo -n true 2>/dev/null; then echo "sudo chsh -s $1 $(id -un)"
+  else echo "chsh -s $1"; fi
+}
+
 is_zsh_login() { case $(login_shell) in */zsh) return 0 ;; *) return 1 ;; esac; }
 
 step_default_shell() {
@@ -519,17 +525,17 @@ step_default_shell() {
     bad "zsh not installed, cannot set it as login shell"; return
   fi
   if is_zsh_login; then ok "login shell is zsh"; return; fi
-  if [ "$DRY" = 1 ]; then info "would run: chsh -s $zsh_path"; return; fi
-  skipped shell && { info "skipped; later run: chsh -s $zsh_path"; return; }
+  if [ "$DRY" = 1 ]; then info "would run: $(chsh_cmd "$zsh_path")"; return; fi
+  skipped shell && { info "skipped; later run: $(chsh_cmd "$zsh_path")"; return; }
   if ! grep -qs "^$zsh_path\$" /etc/shells; then
     if [ -w /etc/shells ]; then echo "$zsh_path" >>/etc/shells
     elif [ -n "$SUDO" ]; then echo "$zsh_path" | $SUDO tee -a /etc/shells >/dev/null
-    else warn "$zsh_path is not in /etc/shells" "echo $zsh_path | sudo tee -a /etc/shells && chsh -s $zsh_path"; return; fi
+    else warn "$zsh_path is not in /etc/shells" "echo $zsh_path | sudo tee -a /etc/shells && $(chsh_cmd "$zsh_path")"; return; fi
   fi
-  interactive || { info "not interactive; later run: chsh -s $zsh_path"; return; }
+  interactive || { info "not interactive; later run: $(chsh_cmd "$zsh_path")"; return; }
   confirm "Make zsh your login shell (chsh -s $zsh_path)?" || return 0
-  chsh -s "$zsh_path" && ok "login shell set to zsh (takes effect on next login)" ||
-    warn "chsh failed" "run: chsh -s $zsh_path"
+  $(chsh_cmd "$zsh_path") && ok "login shell set to zsh (takes effect on next login)" ||
+    warn "chsh failed" "run: $(chsh_cmd "$zsh_path")"
 }
 
 lazy_dir="$HOME/.local/share/nvim/lazy/LazyVim"
@@ -589,7 +595,7 @@ doctor() {
   if grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then ok "~/.zshrc sources zshrc.common"
   else bad "~/.zshrc does not source zshrc.common" "dot install (or add: source $DOT/zshrc.common)"; fi
   if is_zsh_login; then ok "login shell is zsh"
-  else warn "login shell is not zsh ($(login_shell))" "chsh -s $(command -v zsh || echo /bin/zsh)"; fi
+  else warn "login shell is not zsh ($(login_shell))" "$(chsh_cmd "$(command -v zsh || echo /bin/zsh)")"; fi
   if grep -qs 'gitconfig.local' "$DOT/gitconfig"; then ok "gitconfig includes ~/.gitconfig.local"
   else warn "gitconfig has no [include] for ~/.gitconfig.local"; fi
   if have_cmd gh; then

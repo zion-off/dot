@@ -10,8 +10,8 @@
 #   -y       assume yes to prompts (skips the GitHub login and login-shell change, which
 #            need your input/password; use --gh / --shell to include them)
 #   -n       dry run (show what would happen)
-#   --gh     with -y, also run the interactive GitHub login
-#   --shell  with -y, also change the login shell to zsh (asks for your password)
+#   --gh     run the interactive GitHub login without asking
+#   --shell  change the login shell to zsh without asking (needs your password)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
 # interactive terminal you are offered a retry once you have applied it.
@@ -490,7 +490,7 @@ step_gh_auth() {
   [ "$YES" = 1 ] && [ "$GH" != 1 ] && { info "skipped under -y (add --gh to include it); later run: gh auth login"; return; }
   if [ "$DRY" = 1 ]; then info "would offer: gh auth login"; return; fi
   interactive || { info "not logged in; later run: gh auth login"; return; }
-  confirm "Log in to GitHub now (gh auth login)?" && { gh auth login || warn "gh login did not complete" "run: gh auth login"; }
+  [ "$GH" = 1 ] || confirm "Log in to GitHub now (gh auth login)?" && { gh auth login || warn "gh login did not complete" "run: gh auth login"; }
 }
 
 step_zshrc() {
@@ -525,7 +525,7 @@ step_default_shell() {
     else warn "$zsh_path is not in /etc/shells" "echo $zsh_path | sudo tee -a /etc/shells && chsh -s $zsh_path"; return; fi
   fi
   interactive || { info "not interactive; later run: chsh -s $zsh_path"; return; }
-  confirm "Make zsh your login shell (chsh -s $zsh_path)?" || return 0
+  [ "$SHELLSTEP" = 1 ] || confirm "Make zsh your login shell (chsh -s $zsh_path)?" || return 0
   chsh -s "$zsh_path" && ok "login shell set to zsh (takes effect on next login)" ||
     warn "chsh failed" "run: chsh -s $zsh_path"
 }

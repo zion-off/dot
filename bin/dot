@@ -779,7 +779,7 @@ cmd_uninstall() {
 usage() {
   hs() { printf '\n  %s%s%s\n' "$B" "$1" "$Z"; }
   hr() { printf '    %s%-*s%s   %s\n' "$A" "$2" "$1" "$Z" "$3"; }
-  printf '\n  %s dot %s  %s\n  %s%s%s\n' "$BADGE" "$Z" "$M" "$M" "set up a new machine with your configs, tools and editor in one command" "$Z"
+  printf '\n  %s dot %s\n' "$BADGE" "$Z"
   hs USAGE
   printf '    dot %s<command> [options]%s\n' "$M" "$Z"
   hs COMMANDS

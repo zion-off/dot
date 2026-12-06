@@ -1,7 +1,7 @@
 #!/bin/sh
 # dot - set up a new machine with your configs, tools and editor in one command.
 #
-#   dot install [-y] [-n] [--skip gh,shell]
+#   dot install [-y] [-n] [-j] [--skip gh,shell]
 #                           bootstrap everything: package manager, tools, links, shell, git, LazyVim
 #   dot doctor              check everything; change nothing
 #   dot link [-n]           (re)create symlinks only
@@ -10,6 +10,8 @@
 #   -y       assume yes to prompts; skips the steps that need your input or password
 #            (GitHub login, login-shell change), printing the command to run later
 #   -n       dry run (show what would happen)
+#   -j, --json   print one JSON object on stdout instead of the UI (progress/tool output goes to
+#            stderr; never prompts, so install needs -y): {command, ok, problems, warnings, results[]}
 #   -s, --skip gh,shell   skip those prompts even without -y (repeatable: -s gh -s shell)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
@@ -25,7 +27,7 @@ while [ -L "$self" ]; do
 done
 DOT=$(cd "$(dirname "$self")/.." && pwd)
 
-DRY=0 YES=0 SKIP="," PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
+JSON=0 DRY=0 YES=0 SKIP="," PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
@@ -53,11 +55,32 @@ outro() { # outro <color> <symbol> <message>
 }
 hint()  { printf '  %s  %s  %s->%s %s%s%s\n' "$BAR" " " "$M" "$Z" "$D" "$1" "$Z"; }
 
-ok()    { printf '  %s  %s✔%s  %s\n' "$BAR" "$G" "$Z" "$*"; }
-warn()  { printf '  %s  %s▲%s  %s%s%s\n' "$BAR" "$Y" "$Z" "$Y" "$1" "$Z"; [ -n "${2:-}" ] && hint "$2"; WARNS=$((WARNS + 1)); }
-bad()   { printf '  %s  %s■%s  %s%s%s\n' "$BAR" "$R" "$Z" "$R" "$1" "$Z"; [ -n "${2:-}" ] && hint "$2"; FAILS=$((FAILS + 1)); }
-info()  { printf '  %s  %s%s%s\n' "$BAR" "$D" "$*" "$Z"; }
-title() { printf '  %s\n  %s●%s  %s%s%s\n' "$BAR" "$A" "$Z" "$B" "$*" "$Z"; }
+# In --json mode the helpers record results (level, section, message, hint) instead of printing.
+rec() { printf '%s\037%s\037%s\037%s\n' "$1" "${SECTION:-}" "$2" "${3:-}" >>"$TMP/results"; }
+
+ok()    { [ "$JSON" = 1 ] && { rec ok "$*"; return 0; }; printf '  %s  %s✔%s  %s\n' "$BAR" "$G" "$Z" "$*"; }
+warn()  { WARNS=$((WARNS + 1)); [ "$JSON" = 1 ] && { rec warn "$1" "${2:-}"; return 0; }
+          printf '  %s  %s▲%s  %s%s%s\n' "$BAR" "$Y" "$Z" "$Y" "$1" "$Z"; [ -n "${2:-}" ] && hint "$2"; return 0; }
+bad()   { FAILS=$((FAILS + 1)); [ "$JSON" = 1 ] && { rec fail "$1" "${2:-}"; return 0; }
+          printf '  %s  %s■%s  %s%s%s\n' "$BAR" "$R" "$Z" "$R" "$1" "$Z"; [ -n "${2:-}" ] && hint "$2"; return 0; }
+info()  { [ "$JSON" = 1 ] && { rec info "$*"; return 0; }; printf '  %s  %s%s%s\n' "$BAR" "$D" "$*" "$Z"; }
+title() { SECTION=$*; [ "$JSON" = 1 ] && return 0; printf '  %s\n  %s●%s  %s%s%s\n' "$BAR" "$A" "$Z" "$B" "$*" "$Z"; }
+
+# Prints the recorded results as a single JSON object (to the original stdout, fd 3).
+emit_json() { # emit_json <exit code>
+  awk -F '\037' -v cmd="$CMD" -v rc="$1" -v dry="$DRY" '
+    function q(x) { gsub(/\\/, "\\\\", x); gsub(/"/, "\\\"", x); gsub(/\t/, "\\t", x); gsub(/\r/, "", x); return "\"" x "\"" }
+    { lvl[NR] = $1; sec[NR] = $2; msg[NR] = $3; hnt[NR] = $4
+      if ($1 == "fail") f++; else if ($1 == "warn") w++ }
+    END {
+      printf "{\"command\":%s,\"ok\":%s,\"dry_run\":%s,\"problems\":%d,\"warnings\":%d,\"results\":[", q(cmd), (rc == 0 ? "true" : "false"), (dry == 1 ? "true" : "false"), f, w
+      for (i = 1; i <= NR; i++) {
+        printf "%s{\"level\":%s,\"section\":%s,\"message\":%s", (i > 1 ? "," : ""), q(lvl[i]), q(sec[i]), q(msg[i])
+        if (hnt[i] != "") printf ",\"fix\":%s", q(hnt[i])
+        printf "}"
+      }
+      print "]}" }' "$TMP/results" >&3
+}
 
 # spin <title> <cmd...>: animate a spinner on the gutter while a quiet command runs; show its output only on failure.
 # Falls back to running it directly when there is no terminal or the command may prompt (sudo).
@@ -91,7 +114,7 @@ run() {
 # Steps needing your input or password never run under -y.
 skipped() { [ "$YES" = 1 ] && return 0; case $SKIP in *,$1,*) return 0 ;; *) return 1 ;; esac; }
 
-interactive() { [ -t 0 ] && [ -r /dev/tty ]; }
+interactive() { [ "$JSON" != 1 ] && [ -t 0 ] && [ -r /dev/tty ]; }
 
 confirm() {
   [ "$DRY" = 1 ] && return 0
@@ -752,7 +775,7 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
-usage() { sed -n '2,16p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$self" | sed 's/^# \{0,1\}//'; }
 
 CMD=${1:-help}
 [ $# -gt 0 ] && shift
@@ -760,6 +783,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     -y) YES=1 ;;
     -n) DRY=1 ;;
+    -j | --json) JSON=1 ;;
     -s | --skip | --skip=*)
       case $1 in
         --skip=*) v=${1#--skip=} ;;
@@ -773,9 +797,22 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+if [ "$JSON" = 1 ]; then
+  case $CMD in install | doctor | link | uninstall) ;; *) echo "--json applies to: install, doctor, link, uninstall" >&2; exit 2 ;; esac
+  : >"$TMP/results"
+  exec 3>&1 1>&2
+  R="" G="" Y="" A="" M="" D="" B="" Z="" BADGE=""
+fi
+
 nvm_init
 detect_env
 run_cmd() {
+  if [ "$JSON" = 1 ]; then
+    "$@"
+    rc=$?
+    emit_json "$rc"
+    return $rc
+  fi
   intro "$CMD"
   "$@"
   rc=$?

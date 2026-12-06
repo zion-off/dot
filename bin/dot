@@ -775,7 +775,18 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
-usage() { sed -n '2,18p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { # the header comment, on the gutter; plain when piped
+  intro help
+  sed -n '2,18p' "$self" | sed 's/^# \{0,1\}//' | while IFS= read -r l; do
+    case $l in
+      "dot - "*) printf '  %s  %s%s%s\n' "$BAR" "$M" "${l#dot - }" "$Z" ;;
+      "  dot "*) printf '  %s  %s%s%s%s\n' "$BAR" "$A" "${l%%  *}" "$Z" "${l#"${l%%  *}"}" ;;
+      "") printf '  %s\n' "$BAR" ;;
+      *) printf '  %s  %s\n' "$BAR" "$l" ;;
+    esac
+  done
+  outro "$M" "" "https://github.com/zion-off/dot"
+}
 
 CMD=${1:-help}
 [ $# -gt 0 ] && shift

@@ -775,6 +775,12 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
+usage_json() {
+  cat <<'EOF'
+{"command":"help","commands":[{"name":"install","summary":"bootstrap everything: package manager, tools, links, shell, git, LazyVim"},{"name":"doctor","summary":"check everything; change nothing"},{"name":"link","summary":"(re)create symlinks only"},{"name":"uninstall","summary":"remove our symlinks and restore *.pre-dot backups"}],"options":[{"flags":["-y"],"summary":"assume yes to prompts; skips steps that need input or a password"},{"flags":["-n"],"summary":"dry run (show what would happen)"},{"flags":["-j","--json"],"summary":"print one JSON object on stdout instead of the UI"},{"flags":["-s","--skip"],"summary":"skip gh and/or shell prompts, e.g. -s gh,shell (repeatable)"}]}
+EOF
+}
+
 # Help screen, in the style of `zion help`: badge header, uppercase sections, accent terms.
 usage() {
   hs() { printf '\n  %s%s%s\n' "$B" "$1" "$Z"; }
@@ -798,6 +804,7 @@ usage() {
 }
 
 CMD=${1:-help}
+case $CMD in -h | --help) ;; -*) CMD=help; set -- x "$@" ;; esac
 [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
   case $1 in
@@ -818,7 +825,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$JSON" = 1 ]; then
-  case $CMD in install | doctor | link | uninstall) ;; *) echo "--json applies to: install, doctor, link, uninstall" >&2; exit 2 ;; esac
+  case $CMD in install | doctor | link | uninstall | help | -h | --help) ;; *) echo "--json applies to: install, doctor, link, uninstall, help" >&2; exit 2 ;; esac
   : >"$TMP/results"
   exec 3>&1 1>&2
   R="" G="" Y="" A="" M="" D="" B="" Z="" BADGE=""
@@ -844,6 +851,6 @@ case $CMD in
   doctor) run_cmd doctor ;;
   link) run_cmd cmd_link ;;
   uninstall) run_cmd cmd_uninstall ;;
-  help | -h | --help) usage ;;
+  help | -h | --help) if [ "$JSON" = 1 ]; then usage_json >&3; else usage; fi ;;
   *) echo "unknown command: $CMD" >&2; usage >&2; exit 2 ;;
 esac

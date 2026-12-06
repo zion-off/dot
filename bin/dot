@@ -587,8 +587,8 @@ setup_gitconfig() {
   if [ "$st" = legacy ]; then
     # Edits made through the old symlink live in the clone; keep them as a backup and clean the clone.
     if have_cmd git && ! git -C "$DOT" diff --quiet -- gitconfig 2>/dev/null; then
-      cp "$inc" "$dst.pre-dot" || { bad "cannot back up local gitconfig edits" "copy $inc to $dst.pre-dot, then re-run"; return; }
-      git -C "$DOT" checkout -- gitconfig && info "local edits to the repo's gitconfig saved to $dst.pre-dot; re-apply any you need to $dst"
+      cp "$inc" "$dst.dot-edits" || { bad "cannot back up local gitconfig edits" "copy $inc to $dst.dot-edits, then re-run"; return; }
+      git -C "$DOT" checkout -- gitconfig && info "local edits to the repo's gitconfig saved to $dst.dot-edits; re-apply any you need to $dst"
     fi
     rm "$dst" || { bad "cannot replace $dst" "remove the symlink manually, then re-run"; return; }
   elif [ -e "$dst" ]; then

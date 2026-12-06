@@ -775,17 +775,26 @@ cmd_uninstall() {
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
-usage() { # the header comment, on the gutter; plain when piped
-  intro help
-  sed -n '2,18p' "$self" | sed 's/^# \{0,1\}//' | while IFS= read -r l; do
-    case $l in
-      "dot - "*) printf '  %s  %s%s%s\n' "$BAR" "$M" "${l#dot - }" "$Z" ;;
-      "  dot "*) printf '  %s  %s%s%s%s\n' "$BAR" "$A" "${l%%  *}" "$Z" "${l#"${l%%  *}"}" ;;
-      "") printf '  %s\n' "$BAR" ;;
-      *) printf '  %s  %s\n' "$BAR" "$l" ;;
-    esac
-  done
-  outro "$M" "" "https://github.com/zion-off/dot"
+# Help screen, in the style of `zion help`: badge header, uppercase sections, accent terms.
+usage() {
+  hs() { printf '\n  %s%s%s\n' "$B" "$1" "$Z"; }
+  hr() { printf '    %s%-*s%s   %s\n' "$A" "$2" "$1" "$Z" "$3"; }
+  printf '\n  %s dot %s  %s\n  %s%s%s\n' "$BADGE" "$Z" "$M" "$M" "set up a new machine with your configs, tools and editor in one command" "$Z"
+  hs USAGE
+  printf '    dot %s<command> [options]%s\n' "$M" "$Z"
+  hs COMMANDS
+  hr install 9 "bootstrap everything: package manager, tools, links, shell, git, LazyVim"
+  hr doctor 9 "check everything; change nothing"
+  hr link 9 "(re)create symlinks only"
+  hr uninstall 9 "remove our symlinks and restore *.pre-dot backups"
+  hs OPTIONS
+  hr "-y" 14 "assume yes to prompts; skips steps that need input or a password"
+  hr "-n" 14 "dry run (show what would happen)"
+  hr "-j, --json" 14 "print one JSON object on stdout instead of the UI"
+  hr "-s, --skip" 14 "skip gh and/or shell prompts, e.g. -s gh,shell (repeatable)"
+  printf '\n  install is idempotent: failed steps are reported with the exact fix, and in a terminal\n'
+  printf '  you are offered a retry. With --json it never prompts, so install needs -y.\n\n'
+  unset -f hs hr
 }
 
 CMD=${1:-help}

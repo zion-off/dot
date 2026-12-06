@@ -1,6 +1,11 @@
 # Shared zsh config, sourced from ~/.zshrc on every machine.
 # Keep this portable: anything macOS- or Linux-specific belongs in that machine's ~/.zshrc.
 
+# powerlevel10k instant prompt: must stay at the top; anything that prints output goes below it.
+if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
+  source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
+fi
+
 # User-local binaries (dot, tmux-stats, and tools dot downloads without root)
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -36,3 +41,20 @@ export GIT_EDITOR=nvim
 alias lg='lazygit'
 alias tma='tmux attach -t'
 alias oc='opal-cli tui'
+
+# Prompt and plugins, from the same folders `dot doctor` checks. Missing ones are skipped,
+# and ones ~/.zshrc already loaded are not loaded twice.
+__dot_load() { # __dot_load <plugin dir name> <file>
+  local d
+  for d in "${HOMEBREW_PREFIX:-/opt/homebrew}/share/$1" /usr/local/share/$1 /usr/share/$1 \
+           /usr/share/zsh/plugins/$1 /usr/share/zsh-theme-$1 "$HOME/.local/share/$1"; do
+    [[ -r $d/$2 ]] && { source "$d/$2"; return 0; }
+  done
+  return 1
+}
+(( $+functions[p10k] )) || __dot_load powerlevel10k powerlevel10k.zsh-theme
+[[ -r ~/.p10k.zsh ]] && source ~/.p10k.zsh
+(( $+functions[_zsh_autosuggest_start] )) || __dot_load zsh-autosuggestions zsh-autosuggestions.zsh
+# zsh-syntax-highlighting must be the last thing loaded
+(( $+ZSH_HIGHLIGHT_VERSION )) || __dot_load zsh-syntax-highlighting zsh-syntax-highlighting.zsh
+unfunction __dot_load

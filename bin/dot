@@ -705,6 +705,13 @@ cmd_link() { title "Links"; each_link do_link; [ "$FAILS" -eq 0 ]; }
 
 cmd_uninstall() {
   title "Uninstall"
+  if have_cmd zsh && grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then
+    zout=$(zsh -ic 'print -r -- "p10k=$+functions[p10k] hl=$+ZSH_HIGHLIGHT_VERSION"' 2>/dev/null </dev/null)
+    case $zout in
+      *p10k=1*) ok "interactive zsh loads powerlevel10k" ;;
+      *) bad "interactive zsh does not load powerlevel10k" "check the powerlevel10k install and that ~/.zshrc sources $DOT/zshrc.common without errors" ;;
+    esac
+  fi
   each_link undo_link
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }

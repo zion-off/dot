@@ -38,14 +38,50 @@ PATH="$HOME/.local/bin:$PATH"
 
 TMP=$(mktemp -d) && trap 'rm -rf "$TMP"' EXIT
 
-if [ -t 1 ]; then R=$(printf '\033[31m') G=$(printf '\033[32m') Y=$(printf '\033[33m') B=$(printf '\033[1m') Z=$(printf '\033[0m')
-else R="" G="" Y="" B="" Z=""; fi
+# UI: a vertical gutter in the style of the zion CLI (truecolor, falls back to plain text).
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+  E=$(printf '\033')
+  R="$E[38;2;229;83;75m" G="$E[38;2;63;185;80m" Y="$E[38;2;249;167;62m" A="$E[38;2;92;159;212m"
+  M="$E[90m" D="$E[2m" B="$E[1m" Z="$E[0m" BADGE="$E[48;2;38;75;150m$E[38;2;255;255;255m$E[1m"
+else R="" G="" Y="" A="" M="" D="" B="" Z="" BADGE=""; fi
 
-ok()    { printf '  %sok%s    %s\n' "$G" "$Z" "$*"; }
-warn()  { printf '  %swarn%s  %s\n' "$Y" "$Z" "$1"; [ -n "${2:-}" ] && printf '        -> %s\n' "$2"; WARNS=$((WARNS + 1)); }
-bad()   { printf '  %sFAIL%s  %s\n' "$R" "$Z" "$1"; [ -n "${2:-}" ] && printf '        -> %s\n' "$2"; FAILS=$((FAILS + 1)); }
-info()  { printf '  %s\n' "$*"; }
-title() { printf '\n%s%s%s\n' "$B" "$*" "$Z"; }
+BAR="${M}│${Z}"
+
+intro() { printf '\n  %s┌%s  %s dot %s %s%s%s\n' "$M" "$Z" "$BADGE" "$Z" "$B" "$*" "$Z"; }
+outro() { # outro <color> <symbol> <message>
+  printf '  %s\n  %s└%s  %s%s%s\n\n' "$BAR" "$M" "$Z" "$1" "$3" "$Z"
+}
+hint()  { printf '  %s  %s  %s->%s %s%s%s\n' "$BAR" " " "$M" "$Z" "$D" "$1" "$Z"; }
+
+ok()    { printf '  %s  %s✔%s  %s\n' "$BAR" "$G" "$Z" "$*"; }
+warn()  { printf '  %s  %s▲%s  %s%s%s\n' "$BAR" "$Y" "$Z" "$Y" "$1" "$Z"; [ -n "${2:-}" ] && hint "$2"; WARNS=$((WARNS + 1)); }
+bad()   { printf '  %s  %s■%s  %s%s%s\n' "$BAR" "$R" "$Z" "$R" "$1" "$Z"; [ -n "${2:-}" ] && hint "$2"; FAILS=$((FAILS + 1)); }
+info()  { printf '  %s  %s%s%s\n' "$BAR" "$D" "$*" "$Z"; }
+title() { printf '  %s\n  %s●%s  %s%s%s\n' "$BAR" "$A" "$Z" "$B" "$*" "$Z"; }
+
+# spin <title> <cmd...>: animate a spinner on the gutter while a quiet command runs; show its output only on failure.
+# Falls back to running it directly when there is no terminal or the command may prompt (sudo).
+spin() {
+  sp_t=$1; shift
+  if [ ! -t 1 ] || [ "$DRY" = 1 ] || [ -z "$G" ]; then "$@"; return; fi
+  sp_out=$(mktemp "$TMP/spin.XXXXXX") || { "$@"; return; }
+  "$@" >"$sp_out" 2>&1 &
+  sp_pid=$!
+  sp_i=0 sp_n=$(date +%s)
+  trap 'kill $sp_pid 2>/dev/null; printf "\r\033[K"; exit 130' INT
+  while kill -0 "$sp_pid" 2>/dev/null; do
+    case $((sp_i % 10)) in 0) sp_f=⠋ ;; 1) sp_f=⠙ ;; 2) sp_f=⠹ ;; 3) sp_f=⠸ ;; 4) sp_f=⠼ ;; 5) sp_f=⠴ ;; 6) sp_f=⠦ ;; 7) sp_f=⠧ ;; 8) sp_f=⠇ ;; *) sp_f=⠏ ;; esac
+    sp_e=$(($(date +%s) - sp_n)); sp_el=""; [ "$sp_e" -ge 2 ] && sp_el=" ${M}${sp_e}s${Z}"
+    printf '\r\033[K  %s  %s%s%s  %s%s…%s%s' "$BAR" "$A" "$sp_f" "$Z" "$sp_t" "$M" "$Z" "$sp_el"
+    sp_i=$((sp_i + 1)); sleep 0.08
+  done
+  wait "$sp_pid"; sp_rc=$?
+  trap - INT
+  printf '\r\033[K'
+  [ "$sp_rc" -ne 0 ] && [ -s "$sp_out" ] && sed "s/^/  $BAR     $D/; s/\$/$Z/" "$sp_out"
+  rm -f "$sp_out"
+  return $sp_rc
+}
 
 run() {
   if [ "$DRY" = 1 ]; then info "would run: $*"; return 0; fi
@@ -61,7 +97,7 @@ confirm() {
   [ "$DRY" = 1 ] && return 0
   [ "$YES" = 1 ] && return 0
   if ! interactive; then info "non-interactive shell: re-run with -y to allow: $1"; return 1; fi
-  printf '  %s [Y/n] ' "$1"
+  printf '  %s\n  %s◆%s  %s%s%s %s[Y/n]%s ' "$BAR" "$A" "$Z" "$B" "$1" "$Z" "$M" "$Z"
   read -r ans </dev/tty || return 1
   case $ans in n | N | no | NO) return 1 ;; *) return 0 ;; esac
 }
@@ -236,7 +272,7 @@ fix_hint() {
 
 pm_install() { # <pkg> [upgrade]
   case $PM in
-    brew) if [ "${2:-}" = upgrade ]; then run brew upgrade "$1"; else run brew install "$1"; fi ;;
+    brew) if [ "${2:-}" = upgrade ]; then spin "upgrading $1" run brew upgrade "$1"; else spin "installing $1" run brew install "$1"; fi ;;
     apt) run $SUDO apt-get install -y "$1" ;;
     dnf) run $SUDO dnf install -y "$1" ;;
     pacman) run $SUDO pacman -S --needed --noconfirm "$1" ;;
@@ -244,7 +280,7 @@ pm_install() { # <pkg> [upgrade]
   esac
 }
 
-dl() { curl -fL --retry 3 --retry-delay 2 -sS -o "$2" "$1"; }
+dl() { spin "downloading ${1##*/}" curl -fL --retry 3 --retry-delay 2 -sS -o "$2" "$1"; }
 
 latest_tag() { # <owner/repo>
   tag=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$GH_URL/$1/releases/latest" | sed 's#.*/##')
@@ -499,8 +535,14 @@ check_link() {
 
 undo_link() {
   if is_ours "$1" "$2"; then
+    if [ "$DRY" = 1 ]; then
+      info "would remove $2"
+      [ -e "$2.pre-dot" ] && info "would restore $2.pre-dot"
+      return 0
+    fi
     rm "$2" && info "removed $2"
     [ -e "$2.pre-dot" ] && mv "$2.pre-dot" "$2" && info "restored $2"
+    return 0
   fi
 }
 
@@ -558,14 +600,8 @@ chsh_cmd() {
 }
 
 is_zsh_login() { case $(login_shell) in */zsh) return 0 ;; *) return 1 ;; esac; }
-    if [ "$DRY" = 1 ]; then
-      info "would remove $2"
-      [ -e "$2.pre-dot" ] && info "would restore $2.pre-dot"
-      return 0
-    fi
 
 step_default_shell() {
-    return 0
   title "Default shell"
   zsh_path=$(command -v zsh 2>/dev/null)
   if [ -z "$zsh_path" ]; then
@@ -646,6 +682,13 @@ doctor() {
   title "Doctor: config"
   if grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then ok "~/.zshrc sources zshrc.common"
   else bad "~/.zshrc does not source zshrc.common" "dot install (or add: source $DOT/zshrc.common)"; fi
+  if have_cmd zsh && grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then
+    zout=$(zsh -ic 'print -r -- "p10k=$+functions[p10k] hl=$+ZSH_HIGHLIGHT_VERSION"' 2>/dev/null </dev/null)
+    case $zout in
+      *p10k=1*) ok "interactive zsh loads powerlevel10k" ;;
+      *) bad "interactive zsh does not load powerlevel10k" "check the powerlevel10k install and that ~/.zshrc sources $DOT/zshrc.common without errors" ;;
+    esac
+  fi
   if is_zsh_login; then ok "login shell is zsh"
   else warn "login shell is not zsh ($(login_shell))" "$(chsh_cmd "$(command -v zsh || echo /bin/zsh)")"; fi
   if grep -qs 'gitconfig.local' "$DOT/gitconfig"; then ok "gitconfig includes ~/.gitconfig.local"
@@ -671,10 +714,10 @@ doctor() {
 
   title "Summary"
   if [ "$FAILS" -gt 0 ]; then
-    printf '  %s%d problem(s)%s, %d warning(s). Apply the fixes above, then re-run: dot %s\n' "$R" "$FAILS" "$Z" "$WARNS" "${CMD:-doctor}"
+    info "$FAILS problem(s), $WARNS warning(s). Apply the fixes above, then re-run: dot ${CMD:-doctor}"
     return 1
   fi
-  printf '  %sAll good%s (%d warning(s)).\n' "$G" "$Z" "$WARNS"
+  info "All good ($WARNS warning(s))."
 }
 
 # ---------- commands ----------
@@ -695,7 +738,7 @@ cmd_install() {
     detect_env
     doctor && return 0
     interactive || return 1
-    printf '\n  Apply the fixes above, then press Enter to retry (q to quit): '
+    printf '  %s\n  %s◆%s  %sApply the fixes above, then press Enter to retry%s %s(q to quit)%s ' "$BAR" "$A" "$Z" "$B" "$Z" "$M" "$Z"
     read -r ans </dev/tty || return 1
     case $ans in q | Q) return 1 ;; esac
   done
@@ -705,13 +748,6 @@ cmd_link() { title "Links"; each_link do_link; [ "$FAILS" -eq 0 ]; }
 
 cmd_uninstall() {
   title "Uninstall"
-  if have_cmd zsh && grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then
-    zout=$(zsh -ic 'print -r -- "p10k=$+functions[p10k] hl=$+ZSH_HIGHLIGHT_VERSION"' 2>/dev/null </dev/null)
-    case $zout in
-      *p10k=1*) ok "interactive zsh loads powerlevel10k" ;;
-      *) bad "interactive zsh does not load powerlevel10k" "check the powerlevel10k install and that ~/.zshrc sources $DOT/zshrc.common without errors" ;;
-    esac
-  fi
   each_link undo_link
   info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
@@ -739,11 +775,18 @@ done
 
 nvm_init
 detect_env
+run_cmd() {
+  intro "$CMD"
+  "$@"
+  rc=$?
+  if [ "$rc" -eq 0 ]; then outro "$G" ✔ "Done"; else outro "$R" ✖ "Finished with problems"; fi
+  return $rc
+}
 case $CMD in
-  install) cmd_install ;;
-  doctor) doctor ;;
-  link) cmd_link ;;
-  uninstall) cmd_uninstall ;;
+  install) run_cmd cmd_install ;;
+  doctor) run_cmd doctor ;;
+  link) run_cmd cmd_link ;;
+  uninstall) run_cmd cmd_uninstall ;;
   help | -h | --help) usage ;;
   *) echo "unknown command: $CMD" >&2; usage >&2; exit 2 ;;
 esac

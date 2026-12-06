@@ -1,7 +1,7 @@
 #!/bin/sh
 # dot - set up a new machine with your configs, tools and editor in one command.
 #
-#   dot install [-y] [-n] [-j] [--skip gh,shell]
+#   dot install [-y] [-n] [-j]
 #                           bootstrap everything: package manager, tools, links, shell, git, LazyVim
 #   dot doctor              check everything; change nothing
 #   dot link [-n]           (re)create symlinks only
@@ -14,7 +14,6 @@
 #            stderr; never prompts, so install needs -y): {command, ok, problems, warnings, results[]}
 #   --no-color   no colors (also honors NO_COLOR)
 #   --no-input   never prompt: steps that need an answer are skipped (-y accepts them instead)
-#   -s, --skip gh,shell   skip those prompts even without -y (repeatable: -s gh -s shell)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
 # interactive terminal you are offered a retry once you have applied it.
@@ -29,7 +28,7 @@ while [ -L "$self" ]; do
 done
 DOT=$(cd "$(dirname "$self")/.." && pwd)
 
-NOCOLOR=0 NOINPUT=0 JSON=0 DRY=0 YES=0 SKIP="," PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
+NOCOLOR=0 NOINPUT=0 JSON=0 DRY=0 YES=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
@@ -113,8 +112,6 @@ run() {
   "$@"
 }
 
-# Steps needing your input or password never run under -y.
-skipped() { [ "$YES" = 1 ] && return 0; case $SKIP in *,$1,*) return 0 ;; *) return 1 ;; esac; }
 
 interactive() { [ "$JSON" != 1 ] && [ "$NOINPUT" != 1 ] && [ -t 0 ] && [ -r /dev/tty ]; }
 
@@ -598,7 +595,8 @@ step_gh_auth() {
   have_cmd gh || return 0
   gh auth status >/dev/null 2>&1 && return 0
   title "GitHub login"
-  skipped gh && { info "skipped; later run: gh auth login"; return; }
+  # Needs your input or a password, so it never runs under -y.
+  [ "$YES" = 1 ] && { info "skipped; later run: gh auth login"; return; }
   if [ "$DRY" = 1 ]; then info "would offer: gh auth login"; return; fi
   interactive || { info "not logged in; later run: gh auth login"; return; }
   confirm "Log in to GitHub now (gh auth login)?" && { gh auth login || warn "gh login did not complete" "run: gh auth login"; }
@@ -635,7 +633,7 @@ step_default_shell() {
   fi
   if is_zsh_login; then ok "login shell is zsh"; return; fi
   if [ "$DRY" = 1 ]; then info "would run: $(chsh_cmd "$zsh_path")"; return; fi
-  skipped shell && { info "skipped; later run: $(chsh_cmd "$zsh_path")"; return; }
+  [ "$YES" = 1 ] && { info "skipped; later run: $(chsh_cmd "$zsh_path")"; return; }
   if ! grep -qs "^$zsh_path\$" /etc/shells; then
     if [ -w /etc/shells ]; then echo "$zsh_path" >>/etc/shells
     elif [ -n "$SUDO" ]; then echo "$zsh_path" | $SUDO tee -a /etc/shells >/dev/null
@@ -779,7 +777,7 @@ cmd_uninstall() {
 
 usage_json() {
   cat <<'EOF'
-{"command":"help","commands":[{"name":"install","summary":"bootstrap everything: package manager, tools, links, shell, git, LazyVim"},{"name":"doctor","summary":"check everything; change nothing"},{"name":"link","summary":"(re)create symlinks only"},{"name":"uninstall","summary":"remove our symlinks and restore *.pre-dot backups"}],"options":[{"flags":["-y"],"summary":"assume yes to prompts; skips steps that need input or a password"},{"flags":["-n"],"summary":"dry run (show what would happen)"},{"flags":["-j","--json"],"summary":"print one JSON object on stdout instead of the UI"},{"flags":["--no-color"],"summary":"disable colors (also respects NO_COLOR)"},{"flags":["--no-input"],"summary":"never prompt; steps that need an answer are skipped"},{"flags":["-s","--skip"],"summary":"skip gh and/or shell prompts, e.g. -s gh,shell (repeatable)"}]}
+{"command":"help","commands":[{"name":"install","summary":"bootstrap everything: package manager, tools, links, shell, git, LazyVim"},{"name":"doctor","summary":"check everything; change nothing"},{"name":"link","summary":"(re)create symlinks only"},{"name":"uninstall","summary":"remove our symlinks and restore *.pre-dot backups"}],"options":[{"flags":["-y"],"summary":"assume yes to prompts; skips steps that need input or a password"},{"flags":["-n"],"summary":"dry run (show what would happen)"},{"flags":["-j","--json"],"summary":"print one JSON object on stdout instead of the UI"},{"flags":["--no-color"],"summary":"disable colors (also respects NO_COLOR)"},{"flags":["--no-input"],"summary":"never prompt; steps that need an answer are skipped"}]}
 EOF
 }
 
@@ -801,7 +799,6 @@ usage() {
   hr "-j, --json" 14 "print one JSON object on stdout instead of the UI"
   hr "--no-color" 14 "disable colors (also respects NO_COLOR)"
   hr "--no-input" 14 "never prompt; steps that need an answer are skipped"
-  hr "-s, --skip" 14 "skip gh and/or shell prompts, e.g. -s gh,shell (repeatable)"
   printf '\n  install is idempotent: failed steps are reported with the exact fix, and in a terminal\n'
   printf '  you are offered a retry. With --json it never prompts, so install needs -y.\n\n'
   unset -f hs hr
@@ -817,14 +814,6 @@ while [ $# -gt 0 ]; do
     -j | --json) JSON=1 ;;
     --no-color) NOCOLOR=1 ;;
     --no-input) NOINPUT=1 ;;
-    -s | --skip | --skip=*)
-      case $1 in
-        --skip=*) v=${1#--skip=} ;;
-        *) [ $# -ge 2 ] || { echo "$1 needs a value (gh, shell)" >&2; exit 2; }; v=$2; shift ;;
-      esac
-      for x in $(echo "$v" | tr ',' ' '); do
-        case $x in gh | shell) SKIP="$SKIP$x," ;; *) echo "unknown step for --skip: $x (use gh, shell)" >&2; exit 2 ;; esac
-      done ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
   shift

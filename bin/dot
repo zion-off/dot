@@ -12,6 +12,8 @@
 #   -n       dry run (show what would happen)
 #   -j, --json   print one JSON object on stdout instead of the UI (progress/tool output goes to
 #            stderr; never prompts, so install needs -y): {command, ok, problems, warnings, results[]}
+#   --no-color   no colors (also honors NO_COLOR)
+#   --no-input   never prompt: steps that need an answer are skipped (-y accepts them instead)
 #   -s, --skip gh,shell   skip those prompts even without -y (repeatable: -s gh -s shell)
 #
 # install is idempotent. Each step that fails is reported with the exact fix, and in an
@@ -27,7 +29,7 @@ while [ -L "$self" ]; do
 done
 DOT=$(cd "$(dirname "$self")/.." && pwd)
 
-JSON=0 DRY=0 YES=0 SKIP="," PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
+NOCOLOR=0 NOINPUT=0 JSON=0 DRY=0 YES=0 SKIP="," PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
@@ -114,7 +116,7 @@ run() {
 # Steps needing your input or password never run under -y.
 skipped() { [ "$YES" = 1 ] && return 0; case $SKIP in *,$1,*) return 0 ;; *) return 1 ;; esac; }
 
-interactive() { [ "$JSON" != 1 ] && [ -t 0 ] && [ -r /dev/tty ]; }
+interactive() { [ "$JSON" != 1 ] && [ "$NOINPUT" != 1 ] && [ -t 0 ] && [ -r /dev/tty ]; }
 
 confirm() {
   [ "$DRY" = 1 ] && return 0
@@ -777,7 +779,7 @@ cmd_uninstall() {
 
 usage_json() {
   cat <<'EOF'
-{"command":"help","commands":[{"name":"install","summary":"bootstrap everything: package manager, tools, links, shell, git, LazyVim"},{"name":"doctor","summary":"check everything; change nothing"},{"name":"link","summary":"(re)create symlinks only"},{"name":"uninstall","summary":"remove our symlinks and restore *.pre-dot backups"}],"options":[{"flags":["-y"],"summary":"assume yes to prompts; skips steps that need input or a password"},{"flags":["-n"],"summary":"dry run (show what would happen)"},{"flags":["-j","--json"],"summary":"print one JSON object on stdout instead of the UI"},{"flags":["-s","--skip"],"summary":"skip gh and/or shell prompts, e.g. -s gh,shell (repeatable)"}]}
+{"command":"help","commands":[{"name":"install","summary":"bootstrap everything: package manager, tools, links, shell, git, LazyVim"},{"name":"doctor","summary":"check everything; change nothing"},{"name":"link","summary":"(re)create symlinks only"},{"name":"uninstall","summary":"remove our symlinks and restore *.pre-dot backups"}],"options":[{"flags":["-y"],"summary":"assume yes to prompts; skips steps that need input or a password"},{"flags":["-n"],"summary":"dry run (show what would happen)"},{"flags":["-j","--json"],"summary":"print one JSON object on stdout instead of the UI"},{"flags":["--no-color"],"summary":"disable colors (also respects NO_COLOR)"},{"flags":["--no-input"],"summary":"never prompt; steps that need an answer are skipped"},{"flags":["-s","--skip"],"summary":"skip gh and/or shell prompts, e.g. -s gh,shell (repeatable)"}]}
 EOF
 }
 
@@ -797,6 +799,8 @@ usage() {
   hr "-y" 14 "assume yes to prompts; skips steps that need input or a password"
   hr "-n" 14 "dry run (show what would happen)"
   hr "-j, --json" 14 "print one JSON object on stdout instead of the UI"
+  hr "--no-color" 14 "disable colors (also respects NO_COLOR)"
+  hr "--no-input" 14 "never prompt; steps that need an answer are skipped"
   hr "-s, --skip" 14 "skip gh and/or shell prompts, e.g. -s gh,shell (repeatable)"
   printf '\n  install is idempotent: failed steps are reported with the exact fix, and in a terminal\n'
   printf '  you are offered a retry. With --json it never prompts, so install needs -y.\n\n'
@@ -811,6 +815,8 @@ while [ $# -gt 0 ]; do
     -y) YES=1 ;;
     -n) DRY=1 ;;
     -j | --json) JSON=1 ;;
+    --no-color) NOCOLOR=1 ;;
+    --no-input) NOINPUT=1 ;;
     -s | --skip | --skip=*)
       case $1 in
         --skip=*) v=${1#--skip=} ;;
@@ -824,11 +830,13 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+if [ "$JSON" = 1 ] || [ "$NOCOLOR" = 1 ]; then
+  R="" G="" Y="" A="" M="" D="" B="" Z="" BADGE="" BAR="│"
+fi
 if [ "$JSON" = 1 ]; then
   case $CMD in install | doctor | link | uninstall | help | -h | --help) ;; *) echo "--json applies to: install, doctor, link, uninstall, help" >&2; exit 2 ;; esac
   : >"$TMP/results"
   exec 3>&1 1>&2
-  R="" G="" Y="" A="" M="" D="" B="" Z="" BADGE=""
 fi
 
 nvm_init

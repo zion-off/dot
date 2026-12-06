@@ -558,8 +558,14 @@ chsh_cmd() {
 }
 
 is_zsh_login() { case $(login_shell) in */zsh) return 0 ;; *) return 1 ;; esac; }
+    if [ "$DRY" = 1 ]; then
+      info "would remove $2"
+      [ -e "$2.pre-dot" ] && info "would restore $2.pre-dot"
+      return 0
+    fi
 
 step_default_shell() {
+    return 0
   title "Default shell"
   zsh_path=$(command -v zsh 2>/dev/null)
   if [ -z "$zsh_path" ]; then

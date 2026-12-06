@@ -525,7 +525,6 @@ step_extras() {
 each_link() { # each_link <callback>; callback gets <repo-relative src> <abs dst>
   "$1" tmux.conf "$HOME/.tmux.conf"
   "$1" p10k.zsh "$HOME/.p10k.zsh"
-  "$1" gitconfig "$HOME/.gitconfig"
   "$1" bin/tmux-stats "$HOME/.local/bin/tmux-stats"
   "$1" bin/dot "$HOME/.local/bin/dot"
   "$1" ghostty/config "$HOME/.config/ghostty/config"
@@ -568,9 +567,40 @@ undo_link() {
   fi
 }
 
+# ~/.gitconfig stays a regular file that includes the repo's gitconfig, so `git config --global`
+# (run by any tool) writes to the machine's file and never dirties the clone.
+gitconfig_state() { # ok | legacy (symlinked into the repo) | missing
+  dst="$HOME/.gitconfig" inc="$DOT/gitconfig"
+  if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$inc" ]; then echo legacy
+  elif grep -qsF "path = $inc" "$dst"; then echo ok
+  else echo missing; fi
+}
+
+setup_gitconfig() {
+  dst="$HOME/.gitconfig" inc="$DOT/gitconfig"
+  [ -e "$inc" ] || { bad "missing in repo: gitconfig"; return; }
+  st=$(gitconfig_state)
+  [ "$st" = ok ] && { ok "$dst includes $inc"; return; }
+  if [ "$DRY" = 1 ]; then info "would make $dst a regular file that includes $inc"; return; fi
+  new="$TMP/gitconfig.new"
+  printf '[include]\n\tpath = %s\n' "$inc" >"$new"
+  if [ "$st" = legacy ]; then
+    # Edits made through the old symlink live in the clone; keep them as a backup and clean the clone.
+    if have_cmd git && ! git -C "$DOT" diff --quiet -- gitconfig 2>/dev/null; then
+      cp "$inc" "$dst.pre-dot" || { bad "cannot back up local gitconfig edits" "copy $inc to $dst.pre-dot, then re-run"; return; }
+      git -C "$DOT" checkout -- gitconfig && info "local edits to the repo's gitconfig saved to $dst.pre-dot; re-apply any you need to $dst"
+    fi
+    rm "$dst" || { bad "cannot replace $dst" "remove the symlink manually, then re-run"; return; }
+  elif [ -e "$dst" ]; then
+    cat "$dst" >>"$new" # the shared settings go first, so this machine's settings still win
+  fi
+  if cp "$new" "$dst"; then ok "$dst now includes $inc"; else bad "cannot write $dst" "check permissions, then re-run"; fi
+}
+
 step_links() {
   title "Links"
   each_link do_link
+  setup_gitconfig
   # A running tmux server only reads its config at startup
   if [ "$DRY" != 1 ] && command -v tmux >/dev/null 2>&1 && tmux ls >/dev/null 2>&1; then
     tmux source-file "$HOME/.tmux.conf" 2>/dev/null && info "reloaded running tmux server"
@@ -701,6 +731,11 @@ doctor() {
 
   title "Doctor: links"
   each_link check_link
+  case $(gitconfig_state) in
+    ok) ok "~/.gitconfig includes $DOT/gitconfig" ;;
+    legacy) warn "~/.gitconfig is a symlink into the repo (tools that write git config dirty the clone)" "dot link" ;;
+    *) bad "~/.gitconfig does not include $DOT/gitconfig" "dot link" ;;
+  esac
 
   title "Doctor: config"
   if grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then ok "~/.zshrc sources zshrc.common"
@@ -767,12 +802,13 @@ cmd_install() {
   done
 }
 
-cmd_link() { title "Links"; each_link do_link; [ "$FAILS" -eq 0 ]; }
+cmd_link() { title "Links"; each_link do_link; setup_gitconfig; [ "$FAILS" -eq 0 ]; }
 
 cmd_uninstall() {
   title "Uninstall"
   each_link undo_link
-  info "left in place: the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
+  undo_link gitconfig "$HOME/.gitconfig" # only the legacy symlink; a regular ~/.gitconfig is yours
+  info "left in place: the include of $DOT/gitconfig in ~/.gitconfig, the source line in ~/.zshrc and ~/.gitconfig.local (remove by hand if wanted)"
 }
 
 usage_json() {

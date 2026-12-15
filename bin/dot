@@ -538,6 +538,8 @@ each_link() { # each_link <callback>; callback gets <repo-relative src> <abs dst
   if [ "$OS" = Linux ]; then "$1" lazygit/config.vm.yml "$HOME/.config/lazygit/config.yml"; fi
 }
 
+points_into_repo() { [ -L "$1" ] && case $(readlink "$1") in "$DOT"/*) return 0 ;; *) return 1 ;; esac; }
+
 is_ours() { [ -L "$2" ] && [ "$(readlink "$2")" = "$DOT/$1" ]; }
 
 do_link() {
@@ -549,7 +551,15 @@ do_link() {
   if [ -L "$dst" ] && [ ! -e "$dst" ]; then
     rm "$dst" || { bad "cannot remove dangling link $dst" "remove it manually, then re-run"; return; }
     info "replaced dangling link $dst"
+  elif points_into_repo "$dst"; then
+    old=$(readlink "$dst")
+    rm "$dst" || { bad "cannot remove stale link $dst" "remove it manually, then re-run"; return; }
+    info "replaced stale link $dst (was -> $old)"
   elif [ -e "$dst" ] || [ -L "$dst" ]; then
+    if [ -e "$dst.pre-dot" ] || [ -L "$dst.pre-dot" ]; then
+      bad "cannot back up $dst: $dst.pre-dot already exists" "move or delete $dst.pre-dot, then re-run"
+      return
+    fi
     mv "$dst" "$dst.pre-dot" || { bad "cannot back up $dst" "move it aside manually, then re-run"; return; }
     info "backup $dst -> $dst.pre-dot"
   fi

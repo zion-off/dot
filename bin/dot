@@ -722,7 +722,7 @@ step_nvim() {
 # ---------- doctor ----------
 
 doctor() {
-  title "Doctor: required tools"
+  title "Required tools"
   [ "$OS" = Darwin ] && { have_clt && ok "Xcode Command Line Tools" || bad "Xcode Command Line Tools missing" "xcode-select --install"; }
   [ "$OS" = Darwin ] && [ -z "$PM" ] && bad "Homebrew missing" "dot install (installs it)"
   for t in $TOOLS; do
@@ -735,7 +735,7 @@ doctor() {
     esac
   done
 
-  title "Doctor: optional"
+  title "Optional"
   for pl in $PLUGINS; do
     if plugin_found "$pl"; then ok "$pl"; else warn "$pl not found" "dot install"; fi
   done
@@ -748,7 +748,7 @@ doctor() {
     have_font && ok "GeistMono Nerd Font" || warn "GeistMono Nerd Font not found" "brew install --cask font-geist-mono-nerd-font"
   fi
 
-  title "Doctor: links"
+  title "Link status"
   each_link check_link
   case $(gitconfig_state) in
     ok) ok "~/.gitconfig includes $DOT/gitconfig" ;;
@@ -756,7 +756,7 @@ doctor() {
     *) bad "~/.gitconfig does not include $DOT/gitconfig" "dot link" ;;
   esac
 
-  title "Doctor: config"
+  title "Config"
   if grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then ok "~/.zshrc sources zshrc.common"
   else bad "~/.zshrc does not source zshrc.common" "dot install (or add: source $DOT/zshrc.common)"; fi
   if have_cmd zsh && grep -qs "$DOT/zshrc.common" "$HOME/.zshrc"; then

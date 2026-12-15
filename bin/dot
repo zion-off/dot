@@ -149,8 +149,8 @@ detect_env() {
     command -v sudo >/dev/null 2>&1 && SUDO=sudo
   fi
   case $ARCH in
-    x86_64 | amd64) A_GH=amd64 A_LG=x86_64 A_NV=x86_64 A_TS=x64 ;;
-    aarch64 | arm64) A_GH=arm64 A_LG=arm64 A_NV=arm64 A_TS=arm64 ;;
+    x86_64 | amd64) A_GH=amd64 A_LG=x86_64 A_NV=x86_64 A_TS=x64 A_DT=x86_64-unknown-linux-musl ;;
+    aarch64 | arm64) A_GH=arm64 A_LG=arm64 A_NV=arm64 A_TS=arm64 A_DT=aarch64-unknown-linux-gnu ;;
     *) A_GH="" ;;
   esac
 }
@@ -170,8 +170,8 @@ need_net() {
 
 # ---------- tools ----------
 
-# Required by this repo and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit, nvm, mermaid-cli).
-TOOLS="git curl cc zsh tmux nvim fzf lazygit gh rg fd tree-sitter nvm mmdc"
+# Required by this repo and by LazyVim (nvim, git, curl, C compiler, tree-sitter-cli, ripgrep, fd, fzf, lazygit, difftastic, nvm, mermaid-cli).
+TOOLS="git curl cc zsh tmux nvim fzf lazygit difft gh rg fd tree-sitter nvm mmdc"
 
 tool_why() {
   case $1 in
@@ -181,6 +181,7 @@ tool_why() {
     cc | tree-sitter) echo "needed by nvim-treesitter" ;;
     curl) echo "needed by blink.cmp and downloads" ;;
     rg | fd) echo "needed by LazyVim pickers" ;;
+    difft) echo "lazygit renders diffs with it" ;;
     nvm) echo "Node.js, needed by mmdc, Copilot and npm-based language servers" ;;
     mmdc) echo "snacks.nvim renders mermaid diagrams with it" ;;
     *) echo "" ;;
@@ -252,6 +253,8 @@ pkgname() { # <tool> -> package for $PM; empty = not (usefully) packaged, use do
     gh:apt | gh:dnf) echo "" ;;
     gh:pacman) echo github-cli ;;
     lazygit:apt | lazygit:dnf) echo "" ;;
+    difft:apt) echo "" ;;
+    difft:*) echo difftastic ;;
     rg:*) echo ripgrep ;;
     fd:apt | fd:dnf) echo fd-find ;;
     tree-sitter:brew | tree-sitter:pacman) echo tree-sitter-cli ;;
@@ -272,7 +275,7 @@ fallback_ok() { # can we install this tool into ~/.local or ~/.nvm without root 
     mmdc) command -v npm >/dev/null 2>&1 || fallback_ok nvm; return ;;
   esac
   [ "$OS" = Linux ] && [ -n "${A_GH:-}" ] || return 1
-  case $1 in nvim | gh | lazygit | tree-sitter | fzf) return 0 ;; *) return 1 ;; esac
+  case $1 in nvim | gh | lazygit | difft | tree-sitter | fzf) return 0 ;; *) return 1 ;; esac
 }
 
 fix_hint() {
@@ -306,7 +309,7 @@ dl() { spin "downloading ${1##*/}" curl -fL --retry 3 --retry-delay 2 -sS -o "$2
 
 latest_tag() { # <owner/repo>
   tag=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$GH_URL/$1/releases/latest" | sed 's#.*/##')
-  case $tag in v[0-9]*) echo "$tag" ;; *) return 1 ;; esac
+  case $tag in v[0-9]* | [0-9]*) echo "$tag" ;; *) return 1 ;; esac
 }
 
 fallback_install() { # <tool>: install a prebuilt release into ~/.local (no root needed)
@@ -329,6 +332,10 @@ fallback_install() { # <tool>: install a prebuilt release into ~/.local (no root
       tag=$(latest_tag jesseduffield/lazygit) || return 1; v=${tag#v}
       dl "$GH_URL/jesseduffield/lazygit/releases/download/$tag/lazygit_${v}_Linux_${A_LG}.tar.gz" "$TMP/a.tgz" &&
         tar -xzf "$TMP/a.tgz" -C "$TMP" lazygit && install -m 755 "$TMP/lazygit" "$bin/lazygit" ;;
+    difft)
+      tag=$(latest_tag Wilfred/difftastic) || return 1
+      dl "$GH_URL/Wilfred/difftastic/releases/download/$tag/difft-${tag#v}-${A_DT}.tar.gz" "$TMP/a.tgz" &&
+        tar -xzf "$TMP/a.tgz" -C "$TMP" difft && install -m 755 "$TMP/difft" "$bin/difft" ;;
     gh)
       tag=$(latest_tag cli/cli) || return 1; v=${tag#v}
       dl "$GH_URL/cli/cli/releases/download/$tag/gh_${v}_linux_${A_GH}.tar.gz" "$TMP/a.tgz" &&
@@ -357,7 +364,7 @@ step_preflight() {
   info "$OS $ARCH, package manager: ${PM:-none}${SUDO:+ (via sudo)}"
   case $OS in Darwin | Linux) ;; *) bad "unsupported OS: $OS" "only macOS and Linux are supported" ;; esac
   if [ -n "$PM" ] && [ "$PM" != brew ] && [ -z "$SUDO" ] && [ "$(id -u)" != 0 ]; then
-    warn "no sudo and not root: system packages cannot be installed" "run as root, or rely on the ~/.local downloads (nvim, gh, lazygit, tree-sitter)"
+    warn "no sudo and not root: system packages cannot be installed" "run as root, or rely on the ~/.local downloads (nvim, gh, lazygit, difft, tree-sitter)"
   fi
   if [ "$OS" = Darwin ] && ! have_clt; then
     if [ "$DRY" = 1 ]; then info "Xcode Command Line Tools missing: install would stop here until they are installed"; return 0; fi

@@ -531,12 +531,18 @@ step_extras() {
 
 # ---------- links ----------
 
-each_link() { # each_link <callback>; callback gets <repo-relative src> <abs dst>
+ghostty_config_wanted() { have_ghostty || is_ours ghostty/config "$HOME/.config/ghostty/config"; }
+
+each_link() { # each_link <callback> [<skip callback>]; callback gets <repo-relative src> <abs dst>; skip callback gets <abs dst> <reason> <hint>
   "$1" tmux.conf "$HOME/.tmux.conf"
   "$1" p10k.zsh "$HOME/.p10k.zsh"
   "$1" bin/tmux-stats "$HOME/.local/bin/tmux-stats"
   "$1" bin/dot "$HOME/.local/bin/dot"
-  "$1" ghostty/config "$HOME/.config/ghostty/config"
+  if ghostty_config_wanted; then
+    "$1" ghostty/config "$HOME/.config/ghostty/config"
+  elif [ -n "${2:-}" ]; then
+    "$2" "$HOME/.config/ghostty/config" "Ghostty is not present and dot did not install it" "after installing Ghostty, run: dot link"
+  fi
   if [ "$OS" = Darwin ]; then lg_dir="$HOME/Library/Application Support/lazygit"; else lg_dir="$HOME/.config/lazygit"; fi
   "$1" lazygit/config.yml "$lg_dir/config.yml"
   if [ "$OS" = Linux ]; then "$1" lazygit/config.vm.yml "$lg_dir/config.vm.yml"; fi
@@ -569,6 +575,8 @@ do_link() {
   fi
   if ln -s "$src" "$dst"; then ok "linked $dst"; else bad "cannot link $dst" "check permissions, then re-run"; fi
 }
+
+link_skipped() { skip "$1: skipped, $2" "${3:-}"; }
 
 check_link() {
   if is_ours "$1" "$2"; then ok "$2"
@@ -620,7 +628,7 @@ setup_gitconfig() {
 
 step_links() {
   title "Links"
-  each_link do_link
+  each_link do_link link_skipped
   setup_gitconfig
   # A running tmux server only reads its config at startup
   if [ "$DRY" != 1 ] && command -v tmux >/dev/null 2>&1 && tmux ls >/dev/null 2>&1; then
@@ -751,7 +759,7 @@ doctor() {
   fi
 
   title "Link status"
-  each_link check_link
+  each_link check_link link_skipped
   case $(gitconfig_state) in
     ok) ok "~/.gitconfig includes $DOT/gitconfig" ;;
     legacy) warn "~/.gitconfig is a symlink into the repo (tools that write git config dirty the clone)" "dot link" ;;
@@ -823,7 +831,7 @@ cmd_install() {
   done
 }
 
-cmd_link() { title "Links"; each_link do_link; setup_gitconfig; [ "$FAILS" -eq 0 ]; }
+cmd_link() { title "Links"; each_link do_link link_skipped; setup_gitconfig; [ "$FAILS" -eq 0 ]; }
 
 cmd_uninstall() {
   title "Uninstall"

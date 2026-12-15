@@ -496,18 +496,28 @@ install_font_linux() {
 step_extras() {
   title "Shell plugins and apps"
   if [ "$OS" = Darwin ] && [ "$PM" = brew ]; then
-    have_cask ghostty Ghostty || { confirm "Install Ghostty (cask)?" && { run brew install --cask ghostty || warn "failed to install ghostty" "brew install --cask ghostty"; }; }
-    have_font || { confirm "Install GeistMono Nerd Font (cask)?" && { run brew install --cask font-geist-mono-nerd-font || warn "failed to install font" "brew install --cask font-geist-mono-nerd-font"; }; }
+    have_cask ghostty Ghostty || {
+      if confirm "Install Ghostty (cask)?"; then run brew install --cask ghostty || warn "failed to install ghostty" "brew install --cask ghostty"
+      else skip "Ghostty: install skipped, not confirmed"; fi
+    }
+    have_font || {
+      if confirm "Install GeistMono Nerd Font (cask)?"; then run brew install --cask font-geist-mono-nerd-font || warn "failed to install font" "brew install --cask font-geist-mono-nerd-font"
+      else skip "GeistMono Nerd Font: install skipped, not confirmed"; fi
+    }
+  fi
+  if [ "$OS" = Linux ] && ! has_desktop; then
+    have_font || skip "GeistMono Nerd Font: install skipped, no desktop session"
+    have_ghostty || skip "Ghostty: install skipped, no desktop session"
   fi
   if [ "$OS" = Linux ] && has_desktop && ! have_font; then
     if confirm "Install GeistMono Nerd Font to ~/.local/share/fonts?"; then
       if [ "$DRY" = 1 ]; then info "would download GeistMono Nerd Font to ~/.local/share/fonts"; else install_font_linux; fi
-    fi
+    else skip "GeistMono Nerd Font: install skipped, not confirmed"; fi
   fi
   if [ "$OS" = Linux ] && has_desktop && ! have_ghostty; then
     if confirm "Install Ghostty?"; then
       install_ghostty_linux || warn "Ghostty is not in your distro's official repos" "see $GHOSTTY_DOCS"
-    fi
+    else skip "Ghostty: install skipped, not confirmed"; fi
   fi
   missing=""
   for pl in $PLUGINS; do plugin_found "$pl" || missing="$missing $pl"; done
@@ -752,6 +762,9 @@ doctor() {
   if [ "$OS" = Linux ] && has_desktop; then
     have_ghostty && ok "Ghostty" || warn "Ghostty not installed" "see $GHOSTTY_DOCS"
     have_font && ok "GeistMono Nerd Font" || warn "GeistMono Nerd Font not found" "dot install"
+  elif [ "$OS" = Linux ]; then
+    have_ghostty && ok "Ghostty" || skip "Ghostty: skipped, no desktop session"
+    have_font && ok "GeistMono Nerd Font" || skip "GeistMono Nerd Font: skipped, no desktop session"
   fi
   if [ "$OS" = Darwin ]; then
     have_cask ghostty Ghostty && ok "Ghostty" || warn "Ghostty not installed" "brew install --cask ghostty"

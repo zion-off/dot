@@ -36,6 +36,7 @@ setopt HIST_IGNORE_SPACE
 # Editor
 export EDITOR=nvim
 export GIT_EDITOR=nvim
+[ -r "$HOME/.config/lazygit/config.yml" ] && [ -r "$HOME/.config/lazygit/config.vm.yml" ] && export LG_CONFIG_FILE="$HOME/.config/lazygit/config.yml,$HOME/.config/lazygit/config.vm.yml"
 
 # Aliases
 alias lg='lazygit'

@@ -537,7 +537,9 @@ each_link() { # each_link <callback>; callback gets <repo-relative src> <abs dst
   "$1" bin/tmux-stats "$HOME/.local/bin/tmux-stats"
   "$1" bin/dot "$HOME/.local/bin/dot"
   "$1" ghostty/config "$HOME/.config/ghostty/config"
-  if [ "$OS" = Linux ]; then "$1" lazygit/config.vm.yml "$HOME/.config/lazygit/config.yml"; fi
+  if [ "$OS" = Darwin ]; then lg_dir="$HOME/Library/Application Support/lazygit"; else lg_dir="$HOME/.config/lazygit"; fi
+  "$1" lazygit/config.yml "$lg_dir/config.yml"
+  if [ "$OS" = Linux ]; then "$1" lazygit/config.vm.yml "$lg_dir/config.vm.yml"; fi
 }
 
 points_into_repo() { [ -L "$1" ] && case $(readlink "$1") in "$DOT"/*) return 0 ;; *) return 1 ;; esac; }

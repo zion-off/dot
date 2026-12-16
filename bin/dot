@@ -470,10 +470,11 @@ GHOSTTY_DOCS=https://ghostty.org/docs/install/binary
 # Official distro packages only (pacman, and apt where the repo ships it, e.g. Ubuntu 26.04+).
 install_ghostty_linux() {
   case $PM in
-    pacman) pm_install ghostty ;;
-    apt) if apt-cache show ghostty >/dev/null 2>&1; then pm_install ghostty; else return 1; fi ;;
-    *) return 1 ;;
+    pacman) pm_install ghostty && return 0 ;;
+    apt) apt-cache show ghostty >/dev/null 2>&1 && pm_install ghostty && return 0 ;;
   esac
+  warn "Ghostty is not in your distro's official repos" "see $GHOSTTY_DOCS"
+  return 1
 }
 
 font_present() { # <regex>
@@ -485,40 +486,65 @@ have_font() { font_present 'geist ?-?mono ?-?nerd'; }
 
 install_font_linux() {
   fd="$HOME/.local/share/fonts/GeistMonoNerdFont"
+  [ "$DRY" = 1 ] && { info "would download GeistMono Nerd Font to $fd"; return 0; }
   need_net || return 1
   { dl "$GH_URL/ryanoasis/nerd-fonts/releases/latest/download/GeistMono.tar.xz" "$TMP/font.tar.xz" &&
     mkdir -p "$fd" && tar -xJf "$TMP/font.tar.xz" -C "$fd"; } ||
     { warn "failed to install GeistMono Nerd Font (needs tar with xz support)" "download from $GH_URL/ryanoasis/nerd-fonts/releases"; return 1; }
   command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$fd" >/dev/null 2>&1
-  return 0
+  ok "installed GeistMono Nerd Font to $fd"
+}
+
+# Each extra is described by extra_<id> <field>: label (doctor name), cask (macOS), present (exit
+# status), install_linux (desktop sessions only; reports its own failures), linux_hint (doctor fix).
+EXTRAS="ghostty font"
+
+extra() { "extra_$1" "$2"; }
+
+extra_ghostty() {
+  case $1 in
+    label) echo Ghostty ;;
+    cask) echo ghostty ;;
+    present) have_ghostty ;;
+    install_linux) install_ghostty_linux ;;
+    linux_hint) echo "see $GHOSTTY_DOCS" ;;
+  esac
+}
+
+extra_font() {
+  case $1 in
+    label) echo "GeistMono Nerd Font" ;;
+    cask) echo font-geist-mono-nerd-font ;;
+    present) have_font ;;
+    install_linux) install_font_linux ;;
+    linux_hint) echo "dot install" ;;
+  esac
+}
+
+install_extra() { # <id>
+  extra "$1" present && return 0
+  label=$(extra "$1" label)
+  if [ "$OS" = Darwin ]; then
+    [ "$PM" = brew ] || return 0
+    cask=$(extra "$1" cask)
+    if confirm "Install $label (cask)?"; then run brew install --cask "$cask" || warn "failed to install $label" "brew install --cask $cask"
+    else skip "$label: install skipped, not confirmed"; fi
+  elif ! has_desktop; then skip "$label: install skipped, no desktop session"
+  elif confirm "Install $label?"; then extra "$1" install_linux
+  else skip "$label: install skipped, not confirmed"; fi
+}
+
+check_extra() { # <id>
+  label=$(extra "$1" label)
+  if extra "$1" present; then ok "$label"
+  elif [ "$OS" = Darwin ]; then warn "$label not installed" "brew install --cask $(extra "$1" cask)"
+  elif has_desktop; then warn "$label not installed" "$(extra "$1" linux_hint)"
+  else skip "$label: skipped, no desktop session"; fi
 }
 
 step_extras() {
   title "Shell plugins and apps"
-  if [ "$OS" = Darwin ] && [ "$PM" = brew ]; then
-    have_cask ghostty Ghostty || {
-      if confirm "Install Ghostty (cask)?"; then run brew install --cask ghostty || warn "failed to install ghostty" "brew install --cask ghostty"
-      else skip "Ghostty: install skipped, not confirmed"; fi
-    }
-    have_font || {
-      if confirm "Install GeistMono Nerd Font (cask)?"; then run brew install --cask font-geist-mono-nerd-font || warn "failed to install font" "brew install --cask font-geist-mono-nerd-font"
-      else skip "GeistMono Nerd Font: install skipped, not confirmed"; fi
-    }
-  fi
-  if [ "$OS" = Linux ] && ! has_desktop; then
-    have_font || skip "GeistMono Nerd Font: install skipped, no desktop session"
-    have_ghostty || skip "Ghostty: install skipped, no desktop session"
-  fi
-  if [ "$OS" = Linux ] && has_desktop && ! have_font; then
-    if confirm "Install GeistMono Nerd Font to ~/.local/share/fonts?"; then
-      if [ "$DRY" = 1 ]; then info "would download GeistMono Nerd Font to ~/.local/share/fonts"; else install_font_linux; fi
-    else skip "GeistMono Nerd Font: install skipped, not confirmed"; fi
-  fi
-  if [ "$OS" = Linux ] && has_desktop && ! have_ghostty; then
-    if confirm "Install Ghostty?"; then
-      install_ghostty_linux || warn "Ghostty is not in your distro's official repos" "see $GHOSTTY_DOCS"
-    else skip "Ghostty: install skipped, not confirmed"; fi
-  fi
+  for e in $EXTRAS; do install_extra "$e"; done
   missing=""
   for pl in $PLUGINS; do plugin_found "$pl" || missing="$missing $pl"; done
   if [ -z "$missing" ]; then info "zsh plugins present"; return; fi
@@ -759,17 +785,7 @@ doctor() {
   for pl in $PLUGINS; do
     if plugin_found "$pl"; then ok "$pl"; else warn "$pl not found" "dot install"; fi
   done
-  if [ "$OS" = Linux ] && has_desktop; then
-    have_ghostty && ok "Ghostty" || warn "Ghostty not installed" "see $GHOSTTY_DOCS"
-    have_font && ok "GeistMono Nerd Font" || warn "GeistMono Nerd Font not found" "dot install"
-  elif [ "$OS" = Linux ]; then
-    have_ghostty && ok "Ghostty" || skip "Ghostty: skipped, no desktop session"
-    have_font && ok "GeistMono Nerd Font" || skip "GeistMono Nerd Font: skipped, no desktop session"
-  fi
-  if [ "$OS" = Darwin ]; then
-    have_cask ghostty Ghostty && ok "Ghostty" || warn "Ghostty not installed" "brew install --cask ghostty"
-    have_font && ok "GeistMono Nerd Font" || warn "GeistMono Nerd Font not found" "brew install --cask font-geist-mono-nerd-font"
-  fi
+  for e in $EXTRAS; do check_extra "$e"; done
 
   title "Link status"
   each_link check_link link_skipped

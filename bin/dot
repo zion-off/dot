@@ -1,8 +1,9 @@
 #!/bin/sh
 # dot - set up a new machine with your configs, tools and editor in one command.
 #
-#   dot install [-y] [-n] [-j]
-#                           bootstrap everything: package manager, tools, links, shell, git, LazyVim
+#   dot install [-y] [-n] [-j] [name...]
+#                           bootstrap everything: package manager, tools, links, shell, git, LazyVim;
+#                           with names from the doctor list (e.g. nvim lazygit ghostty), install only those
 #   dot doctor              check everything; change nothing
 #   dot link [-n]           (re)create symlinks only
 #   dot uninstall           remove our symlinks and restore *.pre-dot backups
@@ -28,7 +29,7 @@ while [ -L "$self" ]; do
 done
 DOT=$(cd "$(dirname "$self")/.." && pwd)
 
-NOCOLOR=0 NOINPUT=0 JSON=0 DRY=0 YES=0 PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
+NOCOLOR=0 NOINPUT=0 JSON=0 DRY=0 YES=0 SELECTED="" PM="" SUDO="" NETOK="" OS=$(uname -s) ARCH=$(uname -m)
 FAILS=0 WARNS=0 SKIPS=0
 NVIM_REPO=https://github.com/zion-off/nvim.git
 GH_URL=https://github.com
@@ -125,6 +126,14 @@ confirm() {
   read -r ans </dev/tty || return 1
   case $ans in n | N | no | NO) return 1 ;; *) return 0 ;; esac
 }
+
+in_list() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; } # in_list <list> <word>
+
+item_name() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr ' _' '--'; }
+
+wanted() { [ -z "$SELECTED" ] || in_list "$SELECTED" "$1"; }
+
+pick() { for pk in "$@"; do wanted "$pk" && printf '%s ' "$pk"; done; return 0; }
 
 ver_ge() { # ver_ge <have> <want>
   awk -v a="$1" -v b="$2" 'BEGIN {
@@ -401,10 +410,12 @@ step_brew() {
 # ---------- steps: packages ----------
 
 step_packages() {
+  tools=$(pick $TOOLS)
+  [ -n "$tools" ] || return 0
   title "Tools"
   [ "$OS" = Darwin ] && ! have_clt && [ "$DRY" != 1 ] && { info "skipped: Xcode Command Line Tools missing"; return; }
-  install_tools $TOOLS
-  fd_link
+  install_tools $tools
+  wanted fd && fd_link
 }
 
 install_tools() { # <tool>...
@@ -505,6 +516,16 @@ EXTRAS="ghostty font"
 
 extra() { "extra_$1" "$2"; }
 
+extra_name() { item_name "$(extra "$1" label)"; }
+
+pick_extras() { for e in $EXTRAS; do wanted "$(extra_name "$e")" && printf '%s ' "$e"; done; return 0; }
+
+all_items() {
+  items="$TOOLS $PLUGINS"
+  for e in $EXTRAS; do items="$items $(extra_name "$e")"; done
+  echo "$items"
+}
+
 extra_ghostty() {
   case $1 in
     label) echo Ghostty ;;
@@ -547,10 +568,13 @@ check_extra() { # <id>
 }
 
 step_extras() {
+  extras=$(pick_extras) plugins=$(pick $PLUGINS)
+  [ -n "$extras$plugins" ] || return 0
   title "Shell plugins and apps"
-  for e in $EXTRAS; do install_extra "$e"; done
+  for e in $extras; do install_extra "$e"; done
+  [ -n "$plugins" ] || return 0
   missing=""
-  for pl in $PLUGINS; do plugin_found "$pl" || missing="$missing $pl"; done
+  for pl in $plugins; do plugin_found "$pl" || missing="$missing $pl"; done
   if [ -z "$missing" ]; then info "zsh plugins present"; return; fi
   confirm "Install zsh plugins:$missing?" || return 0
   for pl in $missing; do
@@ -771,11 +795,15 @@ step_nvim() {
 
 # ---------- doctor ----------
 
-check_items() {
+check_items() { check_tools; check_optional; }
+
+check_tools() {
+  tools=$(pick $TOOLS)
+  [ -n "$tools" ] || return 0
   title "Required tools"
   [ "$OS" = Darwin ] && { have_clt && ok "Xcode Command Line Tools" || bad "Xcode Command Line Tools missing" "xcode-select --install"; }
   [ "$OS" = Darwin ] && [ -z "$PM" ] && bad "Homebrew missing" "dot install (installs it)"
-  for t in $TOOLS; do
+  for t in $tools; do
     why=$(tool_why "$t")
     case $(tool_state "$t") in
       ok) v=$(tool_ver "$t"); ok "$t${v:+ $v}" ;;
@@ -784,12 +812,16 @@ check_items() {
       nojit) bad "nvim is not built with LuaJIT ($why)" "$(fix_hint nvim)" ;;
     esac
   done
+}
 
+check_optional() {
+  extras=$(pick_extras) plugins=$(pick $PLUGINS)
+  [ -n "$extras$plugins" ] || return 0
   title "Optional"
-  for pl in $PLUGINS; do
+  for pl in $plugins; do
     if plugin_found "$pl"; then ok "$pl"; else warn "$pl not found" "dot install"; fi
   done
-  for e in $EXTRAS; do check_extra "$e"; done
+  for e in $extras; do check_extra "$e"; done
 }
 
 check_configuration() {
@@ -857,14 +889,23 @@ doctor() { run_checks check_configuration "dot doctor"; }
 
 cmd_install() {
   [ "$DRY" = 1 ] && info "dry run: nothing will be changed"
+  if [ -n "$SELECTED" ]; then
+    info "installing only: $SELECTED"
+    install_until_healthy : : "dot install $SELECTED"
+  else
+    install_until_healthy step_configure check_configuration "dot install"
+  fi
+}
+
+install_until_healthy() { # <configuration step> <configuration check> <re-run command>
   while :; do
     FAILS=0 WARNS=0 SKIPS=0 NETOK=""
     step_preflight && { step_brew; detect_env; step_packages; }
     step_extras
-    step_configure
+    "$1"
     [ "$DRY" = 1 ] && return 0
     detect_env
-    run_checks check_configuration "dot install" && return 0
+    run_checks "$2" "$3" && return 0
     interactive || return 1
     printf '  %s\n  %s◆%s  %sApply the fixes above, then press Enter to retry%s %s(q to quit)%s ' "$BAR" "$A" "$Z" "$B" "$Z" "$M" "$Z"
     read -r ans </dev/tty || return 1
@@ -891,8 +932,9 @@ cmd_uninstall() {
 }
 
 usage_json() {
-  cat <<'EOF'
-{"command":"help","commands":[{"name":"install","summary":"bootstrap everything: package manager, tools, links, shell, git, LazyVim"},{"name":"doctor","summary":"check everything; change nothing"},{"name":"link","summary":"(re)create symlinks only"},{"name":"uninstall","summary":"remove our symlinks and restore *.pre-dot backups"}],"options":[{"flags":["-y"],"summary":"assume yes to prompts; skips steps that need input or a password"},{"flags":["-n"],"summary":"dry run (show what would happen)"},{"flags":["-j","--json"],"summary":"print one JSON object on stdout instead of the UI"},{"flags":["--no-color"],"summary":"disable colors (also respects NO_COLOR)"},{"flags":["--no-input"],"summary":"never prompt; steps that need an answer are skipped"}]}
+  names=$(printf '"%s",' $ITEMS)
+  cat <<EOF
+{"command":"help","commands":[{"name":"install","summary":"bootstrap everything: package manager, tools, links, shell, git, LazyVim","arguments":{"usage":"[name...]","summary":"install only these names from the doctor list","names":[${names%,}]}},{"name":"doctor","summary":"check everything; change nothing"},{"name":"link","summary":"(re)create symlinks only"},{"name":"uninstall","summary":"remove our symlinks and restore *.pre-dot backups"}],"options":[{"flags":["-y"],"summary":"assume yes to prompts; skips steps that need input or a password"},{"flags":["-n"],"summary":"dry run (show what would happen)"},{"flags":["-j","--json"],"summary":"print one JSON object on stdout instead of the UI"},{"flags":["--no-color"],"summary":"disable colors (also respects NO_COLOR)"},{"flags":["--no-input"],"summary":"never prompt; steps that need an answer are skipped"}]}
 EOF
 }
 
@@ -908,6 +950,9 @@ usage() {
   hr doctor 9 "check everything; change nothing"
   hr link 9 "(re)create symlinks only"
   hr uninstall 9 "remove our symlinks and restore *.pre-dot backups"
+  hs NAMES
+  printf '    dot install %s[name...]%s installs only these names from the doctor list:\n' "$M" "$Z"
+  printf '%s\n' "$ITEMS" | fold -s -w 76 | sed 's/ *$//; s/^/    /'
   hs OPTIONS
   hr "-y" 14 "assume yes to prompts; skips steps that need input or a password"
   hr "-n" 14 "dry run (show what would happen)"
@@ -919,6 +964,16 @@ usage() {
   unset -f hs hr
 }
 
+select_items() { # <item name>...
+  [ "$CMD" = install ] || { echo "only install accepts names, got: $*" >&2; usage >&2; exit 2; }
+  for n in "$@"; do
+    in_list "$ITEMS" "$n" || { echo "unknown name: $n (choose from: $ITEMS)" >&2; exit 2; }
+    in_list "$SELECTED" "$n" || SELECTED="${SELECTED:+$SELECTED }$n"
+  done
+}
+
+ITEMS=$(all_items)
+NAMES=""
 CMD=${1:-help}
 case $CMD in -h | --help) ;; -*) CMD=help; set -- x "$@" ;; esac
 [ $# -gt 0 ] && shift
@@ -929,10 +984,12 @@ while [ $# -gt 0 ]; do
     -j | --json) JSON=1 ;;
     --no-color) NOCOLOR=1 ;;
     --no-input) NOINPUT=1 ;;
-    *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+    -*) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *) NAMES="${NAMES:+$NAMES }$(item_name "$1")" ;;
   esac
   shift
 done
+[ -z "$NAMES" ] || select_items $NAMES
 
 if [ "$JSON" = 1 ] || [ "$NOCOLOR" = 1 ]; then
   R="" G="" Y="" A="" M="" D="" B="" Z="" BADGE="" BAR="│"

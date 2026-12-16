@@ -403,9 +403,14 @@ step_brew() {
 step_packages() {
   title "Tools"
   [ "$OS" = Darwin ] && ! have_clt && [ "$DRY" != 1 ] && { info "skipped: Xcode Command Line Tools missing"; return; }
+  install_tools $TOOLS
+  fd_link
+}
+
+install_tools() { # <tool>...
   need=""
-  for t in $TOOLS; do [ "$(tool_state "$t")" = ok ] || need="$need $t"; done
-  if [ -z "$need" ]; then info "all required tools present and new enough"; fd_link; return; fi
+  for t in "$@"; do [ "$(tool_state "$t")" = ok ] || need="$need $t"; done
+  if [ -z "$need" ]; then info "all required tools present and new enough"; return; fi
   info "need:$need"
 
   if [ -n "$PM" ]; then
@@ -432,7 +437,6 @@ step_packages() {
       done
     fi
   fi
-  fd_link
 }
 
 fd_link() { # Debian/Ubuntu ship fd as fdfind
@@ -767,7 +771,7 @@ step_nvim() {
 
 # ---------- doctor ----------
 
-doctor() {
+check_items() {
   title "Required tools"
   [ "$OS" = Darwin ] && { have_clt && ok "Xcode Command Line Tools" || bad "Xcode Command Line Tools missing" "xcode-select --install"; }
   [ "$OS" = Darwin ] && [ -z "$PM" ] && bad "Homebrew missing" "dot install (installs it)"
@@ -786,7 +790,9 @@ doctor() {
     if plugin_found "$pl"; then ok "$pl"; else warn "$pl not found" "dot install"; fi
   done
   for e in $EXTRAS; do check_extra "$e"; done
+}
 
+check_configuration() {
   title "Link status"
   each_link check_link link_skipped
   case $(gitconfig_state) in
@@ -827,14 +833,25 @@ doctor() {
     warn "no nvim config at ~/.config/nvim" "dot install (clones $NVIM_REPO)"
   fi
   [ -x "$DOT/bin/tmux-stats" ] && { "$DOT/bin/tmux-stats" >/dev/null 2>&1 && ok "tmux-stats runs" || warn "tmux-stats failed to run"; }
+  return 0
+}
 
+doctor_summary() { # <re-run command>
   title "Summary"
   if [ "$FAILS" -gt 0 ]; then
-    info "$FAILS problem(s), $WARNS warning(s), $SKIPS skipped. Apply the fixes above, then re-run: dot ${CMD:-doctor}"
+    info "$FAILS problem(s), $WARNS warning(s), $SKIPS skipped. Apply the fixes above, then re-run: $1"
     return 1
   fi
   info "All good ($WARNS warning(s), $SKIPS skipped)."
 }
+
+run_checks() { # <configuration check> <re-run command>
+  check_items
+  "$1"
+  doctor_summary "$2"
+}
+
+doctor() { run_checks check_configuration "dot doctor"; }
 
 # ---------- commands ----------
 
@@ -844,20 +861,24 @@ cmd_install() {
     FAILS=0 WARNS=0 SKIPS=0 NETOK=""
     step_preflight && { step_brew; detect_env; step_packages; }
     step_extras
-    step_links
-    step_git_local
-    step_zshrc
-    step_default_shell
-    step_nvim
-    step_gh_auth
+    step_configure
     [ "$DRY" = 1 ] && return 0
     detect_env
-    doctor && return 0
+    run_checks check_configuration "dot install" && return 0
     interactive || return 1
     printf '  %s\n  %s◆%s  %sApply the fixes above, then press Enter to retry%s %s(q to quit)%s ' "$BAR" "$A" "$Z" "$B" "$Z" "$M" "$Z"
     read -r ans </dev/tty || return 1
     case $ans in q | Q) return 1 ;; esac
   done
+}
+
+step_configure() {
+  step_links
+  step_git_local
+  step_zshrc
+  step_default_shell
+  step_nvim
+  step_gh_auth
 }
 
 cmd_link() { title "Links"; each_link do_link link_skipped; setup_gitconfig; [ "$FAILS" -eq 0 ]; }

@@ -602,6 +602,7 @@ each_link() { # each_link <callback> [<skip callback>]; callback gets <repo-rela
   "$1" p10k.zsh "$HOME/.p10k.zsh"
   "$1" bin/tmux-stats "$HOME/.local/bin/tmux-stats"
   "$1" bin/dot "$HOME/.local/bin/dot"
+  "$1" man/dot.1 "$HOME/.local/share/man/man1/dot.1"
   if ghostty_config_wanted; then
     "$1" ghostty/config "$HOME/.config/ghostty/config"
   elif [ -n "${2:-}" ]; then

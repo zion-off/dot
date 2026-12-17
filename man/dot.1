@@ -1,0 +1,207 @@
+.TH DOT 1 "2026-12-17" "dot" "User Commands"
+.SH NAME
+dot \- set up a machine with the configs, tools and editor from this repository
+.SH SYNOPSIS
+.B dot
+.BR install " [" \-y "] [" \-n "] [" \-j "] [" \-\-no\-color "] [" \-\-no\-input "] [" \fINAME\fR ...]
+.br
+.B dot
+.BR doctor " [" \-j "] [" \-\-no\-color "] [" \-\-no\-input "]"
+.br
+.B dot
+.BR link " [" \-n "] [" \-j "] [" \-\-no\-color "]"
+.br
+.B dot
+.BR uninstall " [" \-n "] [" \-j "] [" \-\-no\-color "]"
+.br
+.B dot
+.RB [ help | \-h | \-\-help ]
+.SH DESCRIPTION
+.B dot
+turns a new macOS or Linux machine into a working development environment in one command.
+It installs the required tools, links the configuration files of this repository into place, adds the repository's shell and git settings, and clones the Neovim (LazyVim) configuration.
+.PP
+Every step first checks the machine and does nothing when its result is already there, so
+.B dot install
+can be run again at any time.
+A step that fails is reported with the exact command that fixes it.
+In a terminal,
+.B dot install
+then waits and offers to retry once the fix has been applied.
+.PP
+The display is written to standard output.
+With
+.BR \-\-json ,
+it goes to standard error instead, and standard output carries one JSON object.
+.PP
+.B dot
+finds the repository from the location of its own script, following symbolic links such as
+.IR ~/.local/bin/dot .
+.SH COMMANDS
+.TP
+.BR install " [\fB\-y\fR] [\fB\-n\fR] [\fINAME\fR...]"
+Bootstrap everything, in this order:
+the package manager (Homebrew on macOS), the required tools, the Ghostty terminal and the font (desktop sessions only), the zsh plugins, the symbolic links,
+.IR ~/.gitconfig ,
+the GitHub credential helper in
+.IR ~/.gitconfig.local ,
+the
+.B source
+line in
+.IR ~/.zshrc ,
+zsh as the login shell, the Neovim configuration and its plugins, and
+.BR "gh auth login" .
+When it finishes, it runs the same checks as
+.BR doctor .
+.IP
+Tools come from the package manager first.
+Tools that it does not provide, or provides too old, are downloaded as release binaries into
+.IR ~/.local/bin ,
+or into
+.I ~/.nvm
+for Node.js, without root.
+Every download and package installation asks for confirmation unless
+.B \-y
+is given.
+.IP
+With one or more
+.IR NAME s,
+only those items are installed and checked, and the configuration steps are skipped.
+.TP
+.B doctor
+Check the tools, the links, the shell and git configuration, the Neovim setup and the login shell, and report what is wrong with the command that fixes it.
+Nothing is changed.
+.TP
+.BR link " [\fB\-n\fR]"
+Create the symbolic links and the
+.I ~/.gitconfig
+include, and nothing else.
+.TP
+.BR uninstall " [\fB\-n\fR]"
+Remove the symbolic links that point into this repository and move each
+.I *.pre-dot
+backup back into place.
+Left alone: the include in
+.IR ~/.gitconfig ,
+the
+.B source
+line in
+.I ~/.zshrc
+and
+.IR ~/.gitconfig.local ;
+remove them by hand if wanted.
+.TP
+.BR help ", " \-h ", " \-\-help
+Print the usage text on standard output and exit.
+This is also what running
+.B dot
+with no arguments does.
+With
+.BR \-\-json ,
+print the commands and options as JSON.
+.SH OPTIONS
+Options follow the command.
+They do not combine (\c
+.B \-yn
+is an error) and do not take values.
+.TP
+.B \-y
+Assume yes to every confirmation.
+Steps that need your input or a password, namely
+.B gh auth login
+and changing the login shell, are skipped, and the command to run later is printed.
+.TP
+.B \-n
+Dry run.
+Show what would happen and change nothing.
+Applies to
+.BR install ,
+.B link
+and
+.BR uninstall .
+.TP
+.BR \-j ", " \-\-json
+Print one JSON object on standard output instead of the display.
+Progress and the output of the tools that
+.B dot
+runs go to standard error.
+Never prompts, so
+.B install
+needs
+.BR \-y .
+See
+.BR "JSON OUTPUT" .
+.TP
+.B \-\-no\-color
+Do not use colors.
+.B NO_COLOR
+has the same effect.
+.TP
+.B \-\-no\-input
+Never prompt.
+A step that needs an answer is skipped and printed with the flag that would accept it.
+.B \-y
+accepts it instead.
+.SH NAMES
+.B dot install
+takes names from the list that
+.B dot doctor
+reports.
+Names are case-insensitive, and a space or underscore counts as a hyphen.
+Naming an item for any other command is an error.
+.PP
+.nf
+Tools:       git curl cc zsh tmux nvim fzf lazygit difft gh rg fd
+             tree-sitter nvm mmdc
+Zsh plugins: powerlevel10k zsh-syntax-highlighting zsh-autosuggestions
+Apps:        ghostty geistmono-nerd-font
+.fi
+.PP
+.BR ghostty " and " geistmono\-nerd\-font
+are installed on macOS when Homebrew is present, and on Linux in a desktop session.
+Without a desktop session they are reported as skipped.
+On Linux, Ghostty comes from the official
+.BR pacman (8)
+or
+.BR apt (8)
+repositories when they ship it.
+Otherwise
+.B dot
+warns and prints the address of the installation page.
+.SH JSON OUTPUT
+With
+.BR \-\-json ,
+standard output is one object:
+.PP
+.nf
+{"command": "doctor", "ok": true, "dry_run": false,
+ "problems": 0, "warnings": 0, "skipped": 3,
+ "results": [{"level": "ok", "section": "Required tools",
+              "message": "git 2.36.0"}]}
+.fi
+.PP
+.B ok
+is true when the exit status is 0.
+.B level
+is one of
+.BR ok ,
+.BR warn ,
+.BR fail ,
+.B skip
+and
+.BR info .
+A result with a known fix has a
+.B fix
+string.
+.B problems
+counts the
+.B fail
+results,
+.B warnings
+the
+.B warn
+results and
+.B skipped
+the
+.B skip
+results.

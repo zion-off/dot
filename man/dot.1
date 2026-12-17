@@ -205,3 +205,177 @@ results and
 the
 .B skip
 results.
+.SH EXIT STATUS
+.TP
+.B 0
+The command finished with no problems.
+Warnings and skipped items do not count.
+.TP
+.B 1
+A step or check failed, or the retry offer was declined with
+.BR q .
+.TP
+.B 2
+Usage error: an unknown command or option, a name that is not in the list, names given to a command other than
+.BR install ,
+or
+.B \-\-json
+given to a command that does not support it.
+.TP
+.B 130
+Interrupted with Ctrl+C.
+.PP
+Usage errors are written to standard error.
+Failed steps and checks are part of the display: standard output, or standard error with
+.BR \-\-json .
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+When set, do not use colors.
+Colors are also off when standard output is not a terminal, when
+.B TERM
+is
+.BR dumb ,
+and with
+.BR \-\-json .
+.TP
+.B NVM_DIR
+Where nvm lives.
+Default:
+.IR ~/.nvm .
+.TP
+.B HOMEBREW_PREFIX
+Where to look for zsh plugins installed by Homebrew.
+Default:
+.IR /opt/homebrew .
+.TP
+.BR DISPLAY ", " WAYLAND_DISPLAY ", " XDG_CURRENT_DESKTOP
+Any of them being set marks a desktop session, which is when Ghostty and the font are offered on Linux.
+.TP
+.BR https_proxy ", " http_proxy
+Read by
+.BR curl (1)
+for the connectivity check and the downloads.
+.SH FILES
+.B dot link
+creates these symbolic links.
+The left side is a file of the repository.
+.PP
+.nf
+tmux.conf              \(-> ~/.tmux.conf
+p10k.zsh               \(-> ~/.p10k.zsh
+bin/dot                \(-> ~/.local/bin/dot
+bin/tmux\-stats        \(-> ~/.local/bin/tmux\-stats
+man/dot.1              \(-> ~/.local/share/man/man1/dot.1
+ghostty/config         \(-> ~/.config/ghostty/config
+lazygit/config.yml     \(-> ~/.config/lazygit/config.yml
+lazygit/config.vm.yml  \(-> ~/.config/lazygit/config.vm.yml
+.fi
+.PP
+The Ghostty link is made only when Ghostty is installed or the link already exists.
+On macOS the lazygit files go to
+.I ~/Library/Application Support/lazygit
+and
+.I config.vm.yml
+is not linked.
+.PP
+A file that is already at a destination is moved to the same name with
+.I .pre-dot
+added.
+If that backup exists too, the link is not made and the command fails.
+A link that points into the repository but to the wrong file, or that dangles, is replaced.
+.PP
+Other files:
+.TP
+.I ~/.gitconfig
+Kept as a regular file that includes the repository's
+.IR gitconfig .
+Tools that run
+.B git config \-\-global
+write to this file and not to the repository.
+A symbolic link left by an older version of
+.B dot
+is replaced, and its local edits are saved to
+.IR ~/.gitconfig.dot-edits .
+.TP
+.I ~/.gitconfig.local
+Machine settings.
+.B dot
+adds the
+.B gh
+credential helper for github.com and gist.github.com.
+.TP
+.I ~/.zshrc
+Not managed.
+.B dot
+appends one line,
+.BR "source \fIREPO\fB/zshrc.common" .
+.TP
+.I ~/.config/nvim
+The Neovim configuration, cloned from
+.IR https://github.com/zion-off/nvim .
+.TP
+.I ~/.local/opt/nvim
+Neovim, when it is installed from a release.
+.TP
+.I ~/.local/share/powerlevel10k
+powerlevel10k, when it is cloned.
+.TP
+.I ~/.local/share/fonts/GeistMonoNerdFont
+The font, installed on Linux.
+.SH EXAMPLES
+Set up a new machine and answer the prompts:
+.PP
+.RS
+.EX
+dot install
+.EE
+.RE
+.PP
+Set up a machine from a script, with no prompts:
+.PP
+.RS
+.EX
+dot install \-y \-\-no\-input
+.EE
+.RE
+.PP
+Show what an install would do:
+.PP
+.RS
+.EX
+dot install \-n
+.EE
+.RE
+.PP
+Install only Neovim and lazygit:
+.PP
+.RS
+.EX
+dot install nvim lazygit
+.EE
+.RE
+.PP
+List what is wrong, as the failing messages and their fixes:
+.PP
+.RS
+.EX
+dot doctor \-j | jq \-r \(aq.results[] | select(.level == "fail") | .message, (.fix // empty)\(aq
+.EE
+.RE
+.PP
+Link the configuration files again after installing Ghostty:
+.PP
+.RS
+.EX
+dot link
+.EE
+.RE
+.SH SEE ALSO
+.BR git (1),
+.BR tmux (1),
+.BR zsh (1),
+.BR nvim (1),
+.BR lazygit (1),
+.BR gh (1),
+.BR curl (1)
